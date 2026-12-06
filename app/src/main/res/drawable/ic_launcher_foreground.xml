@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- corpo da bateria -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M36,40h34a4,4 0,0 1,4 4v20a4,4 0,0 1,-4 4h-34a4,4 0,0 1,-4 -4v-20a4,4 0,0 1,4 -4z" />
+    <!-- polo -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M74,48h4v12h-4z" />
+    <!-- raio -->
+    <path
+        android:fillColor="#0E7C66"
+        android:pathData="M56,43l-11,13h7l-3,10l11,-13h-7z" />
+</vector>
