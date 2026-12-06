@@ -197,7 +197,7 @@ class MainActivity : Activity() {
         }
 
         carText.text = buildString {
-            appendLine("Conectado    ${if (s.carConnected) "sim" else "não"}")
+            appendLine("Conectado    ${if (s.carConnected) "sim" else "não (abra o Consumo EV na tela do carro)"}")
             appendLine("API do carro ${s.carApiLevel ?: "—"}")
             appendLine("Modelo       ${s.carModel ?: "—"}")
             appendLine("Bateria      ${s.carBatteryPct.fmt(1, "%")} (${s.carBatteryStatus})")

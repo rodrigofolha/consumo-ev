@@ -9,7 +9,8 @@ object TripFiles {
         "timestamp,tempo_s,lat,lon,precisao_m,vel_gps_kmh,altitude_m,altitude_suave_m," +
             "distancia_km,subida_acum_m,descida_acum_m," +
             "bateria_carro_pct,autonomia_carro_km,vel_carro_kmh,odometro_km," +
-            "bateria_manual_pct,evento"
+            "bateria_manual_pct,evento," +
+            "carro_conectado,carro_api,status_bateria_carro,carro_msg"
 
     fun dir(ctx: Context): File {
         val d = ctx.getExternalFilesDir("trips") ?: File(ctx.filesDir, "trips")

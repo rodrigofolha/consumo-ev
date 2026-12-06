@@ -44,6 +44,7 @@ class TripRecorderService : Service() {
         private const val MIN_STEP_M = 3f
         private const val ALT_SMOOTHING = 0.25
         private const val ALT_THRESHOLD_M = 3.0
+        private const val MIN_MOVING_KMH = 5f
 
         fun start(ctx: Context) {
             ContextCompat.startForegroundService(
@@ -229,15 +230,18 @@ class TripRecorderService : Service() {
         }
 
         // Altitude: suavização + limiar, porque a altitude do GPS é ruidosa.
+        // Parado, o GPS "deriva" alguns metros: nesse caso só move a referência, sem somar.
         var gain = 0.0
         var loss = 0.0
+        val speed: Float? = if (loc.hasSpeed()) loc.speed * 3.6f else null
+        val moving = speed != null && speed >= MIN_MOVING_KMH
         val altitude: Double? = if (loc.hasAltitude()) loc.altitude else null
         if (altitude != null && goodFix) {
             val prevSmooth = smoothAlt
             val sm = if (prevSmooth == null) altitude else prevSmooth + ALT_SMOOTHING * (altitude - prevSmooth)
             smoothAlt = sm
             val ref = refAlt
-            if (ref == null) {
+            if (ref == null || !moving) {
                 refAlt = sm
             } else if (sm - ref >= ALT_THRESHOLD_M) {
                 gain = sm - ref
@@ -248,7 +252,6 @@ class TripRecorderService : Service() {
             }
         }
 
-        val speed: Float? = if (loc.hasSpeed()) loc.speed * 3.6f else null
         LiveState.update { s ->
             s.copy(
                 samples = s.samples + 1,
@@ -290,6 +293,11 @@ class TripRecorderService : Service() {
             s.carOdometerKm.csv(1),
             s.manualBatteryPct.csv(1),
             event,
+            // diagnóstico do Android Auto
+            if (s.carConnected) "1" else "0",
+            s.carApiLevel?.toString() ?: "",
+            clean(s.carBatteryStatus),
+            clean(s.carMessage ?: ""),
         )
         try {
             w.write(cols.joinToString(","))
@@ -299,6 +307,10 @@ class TripRecorderService : Service() {
             LiveState.update { it.copy(message = "Erro ao gravar: ${e.message}") }
         }
     }
+
+    /** Tira vírgulas e quebras de linha para não quebrar o CSV. */
+    private fun clean(text: String): String =
+        text.replace(',', ';').replace('\n', ' ').replace('\r', ' ')
 
     private fun createChannel() {
         val nm = getSystemService(NotificationManager::class.java)
