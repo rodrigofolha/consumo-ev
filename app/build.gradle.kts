@@ -15,11 +15,23 @@ android {
         versionName = "0.1"
     }
 
+    // Chave fixa (uso pessoal, repositório privado): permite instalar cada APK novo por cima do anterior.
+    signingConfigs {
+        create("fixa") {
+            storeFile = file("consumoev.keystore")
+            storePassword = "consumoev"
+            keyAlias = "consumoev"
+            keyPassword = "consumoev"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("fixa")
+        }
         release {
             isMinifyEnabled = false
-            // Assinado com a chave de debug só para facilitar a instalação pessoal.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("fixa")
         }
     }
 
