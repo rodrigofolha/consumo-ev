@@ -25,7 +25,9 @@ App pessoal que grava suas viagens e calcula o consumo real (kWh e kWh/100 km).
    - Dica: se o navegador não mostrar a pasta `.github`, crie o arquivo manualmente em
      **Add file → Create new file** com o nome `.github/workflows/build.yml` e cole o conteúdo.
 3. Abra a aba **Actions**. A compilação "Compilar APK" começa sozinha (leva uns 5 min).
-4. Quando ficar verde, clique nela e baixe **ConsumoEV-apk** em *Artifacts*. É um .zip com o `app-debug.apk` dentro.
+4. Quando ficar verde, o APK aparece em **Releases → "Consumo EV (última versão)" → ConsumoEV.apk**
+   (`https://github.com/<seu-usuario>/<repositorio>/releases/latest`).
+   A cada novo envio de código, essa versão é atualizada sozinha.
 
 ### Opção B: Android Studio
 
