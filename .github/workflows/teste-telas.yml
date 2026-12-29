@@ -21,8 +21,9 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
           node teste/gerar-dados.js "$RUNNER_TEMP/dados"
-      - name: Liberar aceleração do emulador
+      - name: Liberar espaço e aceleração para o emulador
         run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
@@ -34,6 +35,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          disk-size: 3000M
+          emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash teste/celular.sh app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/dados"
       - name: Fotos no registro (reduzidas)
