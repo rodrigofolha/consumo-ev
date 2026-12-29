@@ -99,7 +99,14 @@ cada trajeto do carro, **sem precisar do celular no carro** e sem tocar em nada:
 
 - Com o carro parado, consulta a nuvem a cada 10 min. Andando, a cada 1 min
   (o EX2 manda dados a cada ~2 min enquanto anda).
-- O trajeto começa quando o odômetro sobe e termina depois de 15 min sem o carro mandar dados (desligado).
+- O trajeto começa quando o odômetro sobe. Para terminar, o app olha se o carro está **ligado ou desligado**
+  no último envio: desligado e quieto por 15 min = chegou; **ligado e em silêncio = estrada sem sinal**, e o
+  trajeto continua aberto por até 4 h. Se o carro começa a carregar logo depois de chegar, a chegada vale
+  pelo momento em que o odômetro parou, sem contar a recarga.
+- Trechos sem sinal não alteram o total da viagem (saída parada × chegada). Só diminuem o detalhe no meio;
+  o resumo mostra o maior trecho sem sinal. Em viagens longas, toque também em **Iniciar viagem** (GPS do celular):
+  o GPS funciona sem internet e registra percurso, velocidade e altitude nesses trechos.
+- Também guarda, se o carro informar, o consumo do **computador de bordo** (kWh/100 km com casas decimais).
 - Cada trajeto vira uma linha em **trajetos.csv** (km, % inicial e final, kWh, kWh/100 km, velocidade média,
   subida e descida) e um arquivo de detalhes com cada leitura (posição, altitude, bateria, autonomia).
 - Uma notificação avisa quando um trajeto é registrado.

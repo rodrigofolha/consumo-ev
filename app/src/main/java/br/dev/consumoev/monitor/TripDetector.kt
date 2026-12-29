@@ -12,6 +12,12 @@ data class Sample(
     val lat: Double?,
     val lon: Double?,
     val alt: Double?,
+    val engineOn: Boolean? = null,
+    val speedKmh: Double? = null,
+    val trip1Km: Double? = null,
+    val trip2Km: Double? = null,
+    val avgConsumption: Double? = null,
+    val tripConsumption: Double? = null,
 )
 
 /** Estado do detector (persistido entre leituras). */
@@ -20,7 +26,10 @@ data class DetectorState(
     val lastParked: Sample? = null,
     val tripStart: Sample? = null,
     val lastSample: Sample? = null,
+    /** Quando (hora do app) chegou o último dado novo do carro. */
     val lastChangeMs: Long = 0L,
+    /** Quando (hora do carro) o odômetro mudou pela última vez. */
+    val lastOdoChangeMs: Long = 0L,
 )
 
 sealed class TripEvent {
@@ -31,14 +40,24 @@ sealed class TripEvent {
 }
 
 /**
- * Detecta trajetos só com as leituras da nuvem:
- *  - começa quando o odômetro passa da última leitura parada;
- *  - termina quando o carro para de mandar dados (desligado) por [STOP_MS].
- * Enquanto anda, o EX2 manda dados a cada ~2 min.
+ * Detecta trajetos só com as leituras da nuvem.
+ *
+ * Começo: o odômetro passa da última leitura parada.
+ *
+ * Fim, conforme o que o carro disse no último envio:
+ *  - desligado e sem mandar nada há [STOP_MS] → chegou;
+ *  - desligado, mandando dados (ex.: carregando) e odômetro parado há [PARKED_MS] → chegou;
+ *  - ligado e em silêncio → provavelmente estrada sem sinal: espera até [NO_SIGNAL_MAX_MS];
+ *  - sem essa informação → fecha depois de [UNKNOWN_MS] de silêncio.
+ *
+ * Buracos de sinal não afetam o total: o resumo compara a saída (parado) com a chegada.
  */
 object TripDetector {
     const val STOP_MS = 15 * 60_000L
-    const val MAX_TRIP_MS = 12 * 3_600_000L
+    const val PARKED_MS = 20 * 60_000L
+    const val NO_SIGNAL_MAX_MS = 4 * 3_600_000L
+    const val UNKNOWN_MS = 30 * 60_000L
+    const val MAX_TRIP_MS = 24 * 3_600_000L
     private const val MIN_KM = 0.05
 
     fun step(st: DetectorState, s: Sample): Pair<DetectorState, List<TripEvent>> {
@@ -47,6 +66,7 @@ object TripDetector {
         val prev = st.lastSample ?: st.lastParked
         val changed = prev == null || prev.updateMs != s.updateMs || prev.odoKm != s.odoKm
         var state = if (changed) st.copy(lastChangeMs = s.readMs) else st
+        val carTime = s.updateMs ?: s.readMs
 
         if (!state.driving) {
             val lp = state.lastParked
@@ -54,7 +74,7 @@ object TripDetector {
             if (lp != null && lpOdo != null && odo > lpOdo + MIN_KM) {
                 events.add(TripEvent.Started(lp))
                 events.add(TripEvent.Moved(s))
-                state = state.copy(driving = true, tripStart = lp, lastSample = s)
+                state = state.copy(driving = true, tripStart = lp, lastSample = s, lastOdoChangeMs = carTime)
             } else {
                 return state.copy(lastParked = s, lastSample = null) to events
             }
@@ -62,15 +82,21 @@ object TripDetector {
             val last = state.lastSample
             if (last == null || last.updateMs != s.updateMs || last.odoKm != s.odoKm) {
                 events.add(TripEvent.Moved(s))
+                if (last?.odoKm == null || odo > (last.odoKm ?: 0.0) + 0.01) state = state.copy(lastOdoChangeMs = carTime)
                 state = state.copy(lastSample = s)
             }
         }
 
-        // O carro parou de mandar dados? Então o trajeto acabou.
-        val lastSignal = s.updateMs ?: state.lastChangeMs
+        val silence = s.readMs - (s.updateMs ?: state.lastChangeMs)
+        val odoStill = carTime - state.lastOdoChangeMs
         val start = state.tripStart
         val tooLong = start != null && s.readMs - start.readMs > MAX_TRIP_MS
-        if (s.readMs - lastSignal > STOP_MS || tooLong) {
+        val arrived = when (s.engineOn) {
+            false -> silence >= STOP_MS || odoStill >= PARKED_MS
+            true -> silence >= NO_SIGNAL_MAX_MS
+            null -> silence >= UNKNOWN_MS
+        }
+        if (arrived || tooLong) {
             events.add(TripEvent.Ended(start ?: s, s))
             state = DetectorState(driving = false, lastParked = s, lastChangeMs = state.lastChangeMs)
         }
@@ -94,15 +120,23 @@ data class AutoTripSummary(
     val altMax: Double?,
     val rangeStart: Double?,
     val rangeEnd: Double?,
+    /** Consumo médio do computador de bordo no fim do trajeto (kWh/100 km), se o carro informar. */
+    val onboardKwhPer100: Double? = null,
+    /** Maior intervalo sem dados do carro durante o trajeto (min): mostra os trechos sem sinal. */
+    val maxGapMin: Double? = null,
 )
 
 object TripMath {
     /**
      * [start] = última leitura parada antes de sair; [moving] = leituras durante o trajeto
-     * (a última é a chegada).
+     * (inclui a chegada e, às vezes, leituras já parado depois dela).
      */
     fun summarize(start: Sample, moving: List<Sample>, capacityKwh: Double): AutoTripSummary {
-        val end = moving.lastOrNull() ?: start
+        val last = moving.lastOrNull() ?: start
+        // Chegada = primeira leitura com o odômetro final (antes de uma eventual recarga).
+        val finalOdo = last.odoKm
+        val end = if (finalOdo == null) last
+        else moving.firstOrNull { it.odoKm != null && it.odoKm >= finalOdo - 0.01 } ?: last
         val first = moving.firstOrNull() ?: end
         // Se o carro carregou entre a última leitura parada e a saída, a primeira leitura andando é maior.
         val socStart = listOfNotNull(start.soc, first.soc).maxOrNull()
@@ -120,7 +154,8 @@ object TripMath {
         var gain = 0.0
         var loss = 0.0
         var ref: Double? = null
-        val alts = (listOf(start) + moving).mapNotNull { it.alt }
+        val upToEnd = moving.takeWhile { it !== end } + end
+        val alts = (listOf(start) + upToEnd).mapNotNull { it.alt }
         for (a in alts) {
             val r = ref
             if (r == null) {
@@ -133,6 +168,9 @@ object TripMath {
                 ref = a
             }
         }
+        val times = upToEnd.mapNotNull { it.updateMs }.distinct().sorted()
+        val maxGap = times.zipWithNext { a, b -> (b - a) / 60000.0 }.maxOrNull()
+
         // Saída estimada: a primeira leitura andando pode chegar alguns minutos depois da partida;
         // descontamos o trecho já rodado nela (na velocidade média, ou 25 km/h).
         val kmBeforeFirst = ((first.odoKm ?: 0.0) - (start.odoKm ?: 0.0)).coerceAtLeast(0.0)
@@ -152,6 +190,8 @@ object TripMath {
             altMax = alts.maxOrNull(),
             rangeStart = start.rangeKm,
             rangeEnd = end.rangeKm,
+            onboardKwhPer100 = end.tripConsumption ?: end.avgConsumption,
+            maxGapMin = maxGap,
         )
     }
 }

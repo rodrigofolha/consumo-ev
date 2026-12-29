@@ -23,6 +23,12 @@ data class CloudStatus(
     val lat: Double?,
     val lon: Double?,
     val altitudeM: Double?,
+    val engineOn: Boolean? = null,
+    val speedKmh: Double? = null,
+    val trip1Km: Double? = null,
+    val trip2Km: Double? = null,
+    val avgConsumption: Double? = null,
+    val tripConsumption: Double? = null,
 )
 
 /**
@@ -306,7 +312,14 @@ class GeelyClient private constructor(ctx: Context) {
         val add = vs.optJSONObject("additionalVehicleStatus")
         val ev = add?.optJSONObject("electricVehicleStatus")
         val maint = add?.optJSONObject("maintenanceStatus")
-        val pos = vs.optJSONObject("basicVehicleStatus")?.optJSONObject("position")
+        val basic = vs.optJSONObject("basicVehicleStatus")
+        val pos = basic?.optJSONObject("position")
+        val run = add?.optJSONObject("runningStatus")
+        val engine = when (GeelyConfig.text(basic, "engineStatus")?.lowercase()) {
+            "engine_running", "running", "1" -> true
+            "engine_off", "off", "0" -> false
+            else -> null
+        }
         return CloudStatus(
             socPct = num(ev, "chargeLevel"),
             rangeKm = num(ev, "distanceToEmptyOnBatteryOnly"),
@@ -315,6 +328,12 @@ class GeelyClient private constructor(ctx: Context) {
             lat = coord(num(pos, "latitude"), 90.0),
             lon = coord(num(pos, "longitude"), 180.0),
             altitudeM = num(pos, "altitude"),
+            engineOn = engine,
+            speedKmh = num(basic, "speed"),
+            trip1Km = num(run, "tripMeter1"),
+            trip2Km = num(run, "tripMeter2"),
+            avgConsumption = num(ev, "averPowerConsumption"),
+            tripConsumption = num(ev, "averTraPowerConsumption"),
         )
     }
 

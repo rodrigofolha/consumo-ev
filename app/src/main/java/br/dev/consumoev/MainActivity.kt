@@ -221,6 +221,8 @@ class MainActivity : Activity() {
                 append(" · ${d(r, "km").fmt(1, " km")} · ${d(r, "vel_media_kmh").fmt(0, " km/h")}\n")
                 append("Bateria ${d(r, "soc_inicio_pct").fmt(0, "%")} → ${d(r, "soc_fim_pct").fmt(0, "%")}")
                 append(" · ${d(r, "kwh").fmt(2, " kWh")} · ${d(r, "kwh_100km").fmt(1, " kWh/100 km")}")
+                d(r, "consumo_bordo_kwh100")?.let { append("\nComputador de bordo: ${it.fmt(1, " kWh/100 km")}") }
+                d(r, "maior_trecho_sem_sinal_min")?.takeIf { it >= 10 }?.let { append(" · maior trecho sem sinal: ${it.fmt(0, " min")}") }
             }
             info.setPadding(0, dp(10), 0, dp(2))
             autoBox.addView(info)

@@ -120,6 +120,7 @@ class TripMonitorService : Service() {
             tripStart = SampleJson.read(p.getString("tripStart", null)),
             lastSample = SampleJson.read(p.getString("lastSample", null)),
             lastChangeMs = p.getLong("lastChangeMs", 0L),
+            lastOdoChangeMs = p.getLong("lastOdoChangeMs", 0L),
         )
     }
 
@@ -130,6 +131,7 @@ class TripMonitorService : Service() {
             .putString("tripStart", SampleJson.write(st.tripStart))
             .putString("lastSample", SampleJson.write(st.lastSample))
             .putLong("lastChangeMs", st.lastChangeMs)
+            .putLong("lastOdoChangeMs", st.lastOdoChangeMs)
             .apply()
     }
 
@@ -171,7 +173,8 @@ class TripMonitorService : Service() {
             return st0.driving
         }
         errors = 0
-        val s = Sample(now, c.updateTimeMs, c.socPct, c.rangeKm, c.odometerKm, c.lat, c.lon, c.altitudeM)
+        val s = Sample(now, c.updateTimeMs, c.socPct, c.rangeKm, c.odometerKm, c.lat, c.lon, c.altitudeM,
+            c.engineOn, c.speedKmh, c.trip1Km, c.trip2Km, c.avgConsumption, c.tripConsumption)
         LiveState.update {
             it.copy(
                 cloudSocPct = c.socPct?.toFloat(), cloudRangeKm = c.rangeKm?.toFloat(), cloudOdometerKm = c.odometerKm,
@@ -207,7 +210,13 @@ class TripMonitorService : Service() {
         saveState(st)
         val ageMin = c.updateTimeMs?.let { (now - it) / 60000 }
         LiveState.update {
-            it.copy(monitorStatus = if (st.driving) "em trajeto · dado do carro de ${ageMin ?: "?"} min" else "estacionado · próxima leitura em 10 min")
+            val car = when (c.engineOn) { true -> "carro ligado"; false -> "carro desligado"; null -> "carro" }
+            it.copy(
+                monitorStatus = if (st.driving) {
+                    if ((ageMin ?: 0) >= 5) "em trajeto · sem sinal do carro há $ageMin min ($car)"
+                    else "em trajeto · dado do carro de ${ageMin ?: "?"} min"
+                } else "estacionado · próxima leitura em 10 min",
+            )
         }
         return st.driving
     }
