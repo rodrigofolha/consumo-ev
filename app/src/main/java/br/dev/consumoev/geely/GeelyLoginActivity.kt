@@ -69,7 +69,9 @@ class GeelyLoginActivity : Activity() {
 
         root.addView(header("3. Teste"))
         root.addView(button("Ler bateria agora") { testStatus() })
-        root.addView(button("Refazer só o certificado") { runStep("Certificado") { client.provisionCert(); log("Certificado criado") } })
+        root.addView(button("Refazer só o certificado") {
+            runStep("Certificado") { client.provisionCert().forEach { log(it) }; log("Certificado criado") }
+        })
         root.addView(button("Desconectar conta") { confirmLogout() })
 
         root.addView(header("Registro"))
@@ -223,9 +225,10 @@ class GeelyLoginActivity : Activity() {
             log("Carros na conta: ${cars.size}")
             val car = cars.firstOrNull() ?: throw GeelyException("Nenhum carro encontrado nesta conta")
             val region = client.selectVehicle(car)
-            log("Carro …${client.store.vin?.takeLast(4)} · modelo ${client.store.series} · região $region")
-            client.provisionCert()
-            log("Certificado do app criado")
+            log("Carro …${client.store.vin?.takeLast(4)} · modelo ${client.store.series} · região ${region ?: "não informada"}")
+            log("Campos de região: ${GeelyConfig.regionHints(car)}")
+            client.provisionCert().forEach { log(it) }
+            log("Certificado do app criado (região ${client.store.region})")
             readAndLog()
         }
     }

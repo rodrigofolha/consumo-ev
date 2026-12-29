@@ -50,30 +50,47 @@ object GeelyConfig {
         "apis.ecloudus.com" to "yTrWM8YjYq6ivb6HP1usQiBdgZYGiCwR6yuQYOm2KVs=",
     )
 
-    /** Região de telemática do carro, lida do registro do veículo. */
+    /** Texto de um campo, tratando ausente, null e "null" como vazio. */
+    fun text(o: JSONObject?, key: String): String? {
+        val v = o?.opt(key) ?: return null
+        if (v == JSONObject.NULL) return null
+        val t = v.toString().trim()
+        return if (t.isEmpty() || t.equals("null", ignoreCase = true)) null else t
+    }
+
+    /** Região de telemática do carro, lida do registro do veículo (null se não informada). */
     fun resolveRegion(vehicle: JSONObject): String? {
         val tsp = vehicle.optJSONArray("tspInfo")
         if (tsp != null) {
             for (i in 0 until tsp.length()) {
-                val r = tsp.optJSONObject(i)?.optString("serviceRegion").orEmpty()
-                if (r.isNotBlank()) return r.uppercase()
+                text(tsp.optJSONObject(i), "serviceRegion")?.let { return it.uppercase() }
             }
         }
-        val edge = vehicle.optJSONObject("edgeInfo")?.optString("code").orEmpty()
-        if (edge.isNotBlank()) return edge.uppercase()
-        val top = vehicle.optString("serviceRegion")
-        if (top.isNotBlank()) return top.uppercase()
+        text(vehicle.optJSONObject("edgeInfo"), "code")?.let { return it.uppercase() }
+        text(vehicle, "serviceRegion")?.let { return it.uppercase() }
         for (key in listOf("saleMarket", "tcamMarket")) {
-            val m = vehicle.optString(key)
-            if (m.isNotBlank()) return if (m.uppercase() == "AP") "APAC" else m.uppercase()
+            text(vehicle, key)?.let { return if (it.uppercase() == "AP") "APAC" else it.uppercase() }
         }
         return null
     }
 
+    /** Os campos de região do registro, para o diagnóstico (sem VIN nem dados pessoais). */
+    fun regionHints(vehicle: JSONObject): String {
+        val tsp = vehicle.optJSONArray("tspInfo")
+        val tspRegions = if (tsp == null) "—" else
+            (0 until tsp.length()).joinToString("/") { text(tsp.optJSONObject(it), "serviceRegion") ?: "∅" }
+        return "tsp=$tspRegions edge=${text(vehicle.optJSONObject("edgeInfo"), "code") ?: "∅"} " +
+            "service=${text(vehicle, "serviceRegion") ?: "∅"} sale=${text(vehicle, "saleMarket") ?: "∅"} " +
+            "tcam=${text(vehicle, "tcamMarket") ?: "∅"} entrega=${text(vehicle, "deliveryCountryCode") ?: "∅"}"
+    }
+
+    /** Ordem de tentativa: a região detectada (se suportada), depois NA (Brasil) e EU. */
+    fun candidateRegions(detected: String?): List<String> =
+        (listOfNotNull(detected?.takeIf { it in REGIONS }) + listOf("NA", "EU")).distinct()
+
     fun seriesCode(vehicle: JSONObject): String {
         for (key in listOf("modelCode", "seriesCode", "appModelCode", "series", "seriesName")) {
-            val v = vehicle.optString(key)
-            if (v.isNotBlank()) return v
+            text(vehicle, key)?.let { return it }
         }
         return DEFAULT_SERIES
     }

@@ -43,6 +43,8 @@ class GeelyClient private constructor(ctx: Context) {
         private val SUCCESS_LOGIN = setOf("10000000")
         private val SUCCESS_TSP = setOf("1000")
         private val AUTH_FAIL = setOf("60000000", "60000001", "60000110", "1402")
+        // "token de outra região" (1501) e "assinatura inválida" (1445): tenta a próxima região
+        private val REGION_MISMATCH = setOf("1501", "1445")
     }
 
     val store = GeelyStore(ctx)
@@ -143,11 +145,10 @@ class GeelyClient private constructor(ctx: Context) {
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
     }
 
-    /** Escolhe o carro e descobre a região. Retorna a região detectada (pode ser não suportada). */
-    fun selectVehicle(v: JSONObject): String {
-        val vin = v.optString("vin")
-        if (vin.isBlank()) throw GeelyException("O carro não veio com VIN")
-        val region = GeelyConfig.resolveRegion(v) ?: "EU"
+    /** Escolhe o carro. Retorna a região detectada no registro (null se não veio). */
+    fun selectVehicle(v: JSONObject): String? {
+        val vin = GeelyConfig.text(v, "vin") ?: throw GeelyException("O carro não veio com VIN")
+        val region = GeelyConfig.resolveRegion(v)
         store.vin = vin
         store.series = GeelyConfig.seriesCode(v)
         store.region = region
@@ -163,9 +164,30 @@ class GeelyClient private constructor(ctx: Context) {
             ?: throw GeelyException("Seu carro está na região \"$code\", que este app ainda não suporta")
     }
 
-    /** Passo 4: gera a chave do app e obtém o certificado do carro (mTLS). */
-    fun provisionCert() {
-        val reg = region()
+    /**
+     * Passo 4: gera a chave do app e obtém o certificado do carro (mTLS), tentando as
+     * regiões possíveis. Retorna a lista de tentativas (para o registro).
+     */
+    fun provisionCert(): List<String> {
+        val notes = ArrayList<String>()
+        val candidates = GeelyConfig.candidateRegions(store.region)
+        for (code in candidates) {
+            val reg = GeelyConfig.REGIONS.getValue(code)
+            try {
+                provisionCertIn(reg)
+                store.region = code
+                notes.add("região $code: certificado aceito")
+                return notes
+            } catch (e: RegionMismatch) {
+                notes.add("região $code: ${e.message}")
+            }
+        }
+        throw GeelyException("Nenhuma região aceitou o certificado (${notes.joinToString("; ")})")
+    }
+
+    private class RegionMismatch(message: String) : Exception(message)
+
+    private fun provisionCertIn(reg: GeelyConfig.Region) {
         val uid = store.userId ?: throw GeelyException("Faça login primeiro")
         val token = store.token ?: throw GeelyException("Faça login primeiro")
 
@@ -177,7 +199,10 @@ class GeelyClient private constructor(ctx: Context) {
         val infoBody = JSONObject().put("checkValue", uid).toString().toByteArray()
         val infoHeaders = GeelySigner.signedHeaders(reg.appId, reg.appSecret, "POST", "/auth/cert/info", "", infoBody, null)
         val info = json(GeelyHttp.send(reg.certHost, "POST", "/auth/cert/info", infoHeaders, infoBody).body, "Certificado (1/2)")
-        if (codeOf(info) !in SUCCESS_TSP) throw GeelyException("Servidor de certificados recusou (1/2): ${describe(info)}")
+        if (codeOf(info) !in SUCCESS_TSP) {
+            if (codeOf(info) in REGION_MISMATCH) throw RegionMismatch("recusou (1/2): ${describe(info)}")
+            throw GeelyException("Servidor de certificados recusou (1/2): ${describe(info)}")
+        }
         val checkCode = info.getJSONObject("data").get("checkCode").toString()
 
         val fileBody = JSONObject()
@@ -190,8 +215,8 @@ class GeelyClient private constructor(ctx: Context) {
         val fileHeaders = GeelySigner.signedHeaders(reg.appId, reg.appSecret, "POST", "/auth/cert/file", "", fileBody, null)
         val file = json(GeelyHttp.send(reg.certHost, "POST", "/auth/cert/file", fileHeaders, fileBody).body, "Certificado (2/2)")
         if (codeOf(file) !in SUCCESS_TSP) {
-            val hint = if (codeOf(file) == "1501" || codeOf(file) == "1445") " (região errada para esta conta?)" else ""
-            throw GeelyException("Servidor de certificados recusou (2/2)$hint: ${describe(file)}")
+            if (codeOf(file) in REGION_MISMATCH) throw RegionMismatch("recusou (2/2): ${describe(file)}")
+            throw GeelyException("Servidor de certificados recusou (2/2): ${describe(file)}")
         }
         val certPem = file.getJSONObject("data").getString("cert")
         parseCert(certPem) // valida antes de guardar
