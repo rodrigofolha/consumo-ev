@@ -36,10 +36,21 @@ data class Snapshot(
     val carOdometerKm: Float? = null,
     val carOdometerStatus: String = "—",
     val carMessage: String? = null,
+
+    // Nuvem Geely (app remoto)
+    val cloudSocPct: Float? = null,
+    val cloudRangeKm: Float? = null,
+    val cloudOdometerKm: Double? = null,
+    val cloudUpdateMs: Long? = null,
+    val cloudLat: Double? = null,
+    val cloudLon: Double? = null,
+    val cloudAltitudeM: Double? = null,
+    val cloudReadMs: Long? = null,
+    val cloudStatus: String = "—",
 ) {
-    /** Melhor leitura de bateria disponível: a do carro, senão a digitada. */
+    /** Melhor leitura de bateria: a do carro (Android Auto), senão a da nuvem, senão a digitada. */
     val bestBatteryPct: Float?
-        get() = carBatteryPct ?: manualBatteryPct
+        get() = carBatteryPct ?: cloudSocPct ?: manualBatteryPct
 }
 
 object LiveState {

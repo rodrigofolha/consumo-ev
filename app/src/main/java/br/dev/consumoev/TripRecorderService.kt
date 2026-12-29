@@ -15,17 +15,22 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import br.dev.consumoev.geely.GeelyClient
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 
 /**
  * Serviço em primeiro plano que grava a viagem: uma linha no CSV a cada ~2 s
@@ -45,6 +50,7 @@ class TripRecorderService : Service() {
         private const val ALT_SMOOTHING = 0.25
         private const val ALT_THRESHOLD_M = 3.0
         private const val MIN_MOVING_KMH = 5f
+        private const val CLOUD_INTERVAL_S = 60L
 
         fun start(ctx: Context) {
             ContextCompat.startForegroundService(
@@ -77,6 +83,8 @@ class TripRecorderService : Service() {
     private var lastFix: Location? = null
     private var smoothAlt: Double? = null
     private var refAlt: Double? = null
+    private var cloudExec: ScheduledExecutorService? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US)
 
     private val locationListener = object : LocationListener {
@@ -162,10 +170,16 @@ class TripRecorderService : Service() {
                 elevGainM = 0.0,
                 elevLossM = 0.0,
                 gpsSpeedKmh = null,
-                startBatteryPct = it.bestBatteryPct,
+                // a leitura da nuvem de antes pode ser velha: espera a primeira desta viagem
+                cloudSocPct = null,
+                cloudRangeKm = null,
+                cloudOdometerKm = null,
+                cloudUpdateMs = null,
+                startBatteryPct = it.carBatteryPct ?: it.manualBatteryPct,
                 message = null,
             )
         }
+        startCloudPolling()
 
         val hasPermission = ContextCompat.checkSelfPermission(
             this, Manifest.permission.ACCESS_FINE_LOCATION
@@ -195,6 +209,8 @@ class TripRecorderService : Service() {
                 // ignora
             }
             writer = null
+            cloudExec?.shutdownNow()
+            cloudExec = null
             try {
                 locationManager.removeUpdates(locationListener)
             } catch (e: Exception) {
@@ -210,6 +226,45 @@ class TripRecorderService : Service() {
             }
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    }
+
+    /** Lê a nuvem Geely a cada minuto enquanto grava (se a conta estiver conectada). */
+    private fun startCloudPolling() {
+        val client = GeelyClient.get(this)
+        if (!client.store.ready) {
+            LiveState.update { it.copy(cloudStatus = "conta Geely não conectada") }
+            return
+        }
+        cloudExec?.shutdownNow()
+        val exec = Executors.newSingleThreadScheduledExecutor()
+        cloudExec = exec
+        exec.scheduleWithFixedDelay({ pollCloud(client) }, 0L, CLOUD_INTERVAL_S, TimeUnit.SECONDS)
+    }
+
+    private fun pollCloud(client: GeelyClient) {
+        val now = System.currentTimeMillis()
+        try {
+            val c = client.status()
+            LiveState.update {
+                val soc = c.socPct?.toFloat()
+                it.copy(
+                    cloudSocPct = soc,
+                    cloudRangeKm = c.rangeKm?.toFloat(),
+                    cloudOdometerKm = c.odometerKm,
+                    cloudUpdateMs = c.updateTimeMs,
+                    cloudLat = c.lat,
+                    cloudLon = c.lon,
+                    cloudAltitudeM = c.altitudeM,
+                    cloudReadMs = now,
+                    cloudStatus = "ok",
+                    startBatteryPct = it.startBatteryPct ?: it.carBatteryPct ?: soc,
+                )
+            }
+        } catch (e: Exception) {
+            val msg = e.message ?: e.javaClass.simpleName
+            LiveState.update { it.copy(cloudReadMs = now, cloudStatus = "erro: $msg") }
+        }
+        mainHandler.post { writeRow("nuvem") }
     }
 
     private fun onLocation(loc: Location) {
@@ -298,6 +353,15 @@ class TripRecorderService : Service() {
             s.carApiLevel?.toString() ?: "",
             clean(s.carBatteryStatus),
             clean(s.carMessage ?: ""),
+            // nuvem Geely
+            s.cloudSocPct.csv(1),
+            s.cloudRangeKm.csv(0),
+            s.cloudOdometerKm.csv(1),
+            s.cloudUpdateMs?.let { isoFormat.format(Date(it)) } ?: "",
+            s.cloudLat.csv(6),
+            s.cloudLon.csv(6),
+            s.cloudAltitudeM.csv(0),
+            clean(s.cloudStatus),
         )
         try {
             w.write(cols.joinToString(","))

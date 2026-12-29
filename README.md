@@ -74,6 +74,24 @@ Mande uma foto dessa tela que eu ajusto o app ao que o carro realmente oferece.
 4. Ao chegar, registre o % final e toque em **Parar viagem**.
 5. O resumo aparece em "Viagens gravadas". **Enviar CSV** manda o arquivo por WhatsApp, e-mail, Drive etc.
 
+## Bateria pela nuvem Geely (sem Android Auto)
+
+O Android Auto não aceita apps instalados fora da Play Store. Por isso o app também lê a bateria
+pela **mesma nuvem do app Geely**, já que o EX2 Max manda os dados pela internet dele.
+
+1. Na tela inicial do app, toque em **Conectar conta Geely**.
+2. Digite o e-mail da conta, toque em **Receber código por e-mail** e resolva o captcha.
+3. Digite o código que chegou no e-mail e toque em **Entrar e configurar o carro**.
+4. Se no fim aparecer a bateria e o odômetro, está pronto. Durante a gravação, o app consulta a nuvem a cada 60 s.
+
+Cuidados:
+
+- **Não é oficial.** O protocolo vem da integração open source
+  [Geely Connect](https://github.com/YossiKon/geely-connect) (MIT) e pode parar de funcionar se a Geely mudar algo.
+- O **app Geely do celular pode pedir login de novo** depois que este app se conectar.
+- O certificado do app dá acesso ao carro pela nuvem. Ele fica só na área privada do app, sem backup.
+- O "Registro" da tela da conta mostra cada passo. Se algo falhar, mande um print dele.
+
 ## Ajuste importante: capacidade da bateria
 
 O cálculo de kWh usa **% gasto × capacidade útil**. O valor padrão é **39,4 kWh**.

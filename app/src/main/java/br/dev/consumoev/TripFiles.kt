@@ -10,7 +10,9 @@ object TripFiles {
             "distancia_km,subida_acum_m,descida_acum_m," +
             "bateria_carro_pct,autonomia_carro_km,vel_carro_kmh,odometro_km," +
             "bateria_manual_pct,evento," +
-            "carro_conectado,carro_api,status_bateria_carro,carro_msg"
+            "carro_conectado,carro_api,status_bateria_carro,carro_msg," +
+            "soc_nuvem_pct,autonomia_nuvem_km,odometro_nuvem_km,hora_nuvem," +
+            "lat_nuvem,lon_nuvem,alt_nuvem,status_nuvem"
 
     fun dir(ctx: Context): File {
         val d = ctx.getExternalFilesDir("trips") ?: File(ctx.filesDir, "trips")
@@ -35,15 +37,20 @@ data class TripSummary(
     val endPct: Double?,
     val minAlt: Double?,
     val maxAlt: Double?,
+    val batterySource: String? = null,
+    val odometerKm: Double? = null,
 ) {
     val avgSpeedKmh: Double?
         get() = if (durationS > 60.0) distanceKm / (durationS / 3600.0) else null
 
     fun describe(capacityKwh: Double): String {
         val kwh = Consumption.kwhUsed(startPct, endPct, capacityKwh)
-        val per100 = Consumption.kwhPer100km(kwh, distanceKm)
+        // o odômetro do carro (via nuvem) é mais confiável que a soma do GPS
+        val km = if (odometerKm != null && odometerKm >= 1.0) odometerKm else distanceKm
+        val per100 = Consumption.kwhPer100km(kwh, km)
         return buildString {
             appendLine(name)
+            if (odometerKm != null && odometerKm > 0.0) appendLine("Odômetro do carro: ${odometerKm.fmt(1, " km")}")
             appendLine(
                 "${distanceKm.fmt(1, " km")} · ${formatDuration((durationS * 1000).toLong())}" +
                     " · média ${avgSpeedKmh.fmt(0, " km/h")} · máx ${maxSpeedKmh.fmt(0, " km/h")}"
@@ -54,7 +61,8 @@ data class TripSummary(
             )
             append(
                 "Bateria ${startPct.fmt(0, "%")} → ${endPct.fmt(0, "%")}" +
-                    " · ${kwh.fmt(1, " kWh")} · ${per100.fmt(1, " kWh/100 km")}"
+                    " · ${kwh.fmt(1, " kWh")} · ${per100.fmt(1, " kWh/100 km")}" +
+                    (batterySource?.let { " ($it)" } ?: "")
             )
             if (per100 != null && per100 > 0.0) append(" · ${(100.0 / per100).fmt(1, " km/kWh")}")
         }
@@ -79,14 +87,19 @@ object TripAnalyzer {
         val iAlt = header.indexOf("altitude_suave_m")
         val iCarPct = header.indexOf("bateria_carro_pct")
         val iManPct = header.indexOf("bateria_manual_pct")
+        val iCloudPct = header.indexOf("soc_nuvem_pct")
+        val iCloudOdo = header.indexOf("odometro_nuvem_km")
 
         var duration = 0.0
         var dist = 0.0
         var gain = 0.0
         var loss = 0.0
         var maxSpeed: Double? = null
-        var startPct: Double? = null
-        var endPct: Double? = null
+        // primeira e última leitura de cada fonte de bateria: carro, nuvem, manual
+        val first = arrayOfNulls<Double>(3)
+        val last = arrayOfNulls<Double>(3)
+        var odoFirst: Double? = null
+        var odoLast: Double? = null
         var minAlt: Double? = null
         var maxAlt: Double? = null
 
@@ -104,12 +117,22 @@ object TripAnalyzer {
                 minAlt = minOf(minAlt ?: a, a)
                 maxAlt = maxOf(maxAlt ?: a, a)
             }
-            val pct = num(iCarPct) ?: num(iManPct)
-            if (pct != null) {
-                if (startPct == null) startPct = pct
-                endPct = pct
+            listOf(iCarPct, iCloudPct, iManPct).forEachIndexed { k, idx ->
+                num(idx)?.let { v ->
+                    if (first[k] == null) first[k] = v
+                    last[k] = v
+                }
+            }
+            num(iCloudOdo)?.let { v ->
+                if (odoFirst == null) odoFirst = v
+                odoLast = v
             }
         }
+        // usa uma fonte só, para não misturar leituras diferentes
+        val names = listOf("Android Auto", "nuvem Geely", "manual")
+        val src = (0..2).firstOrNull { first[it] != null && last[it] != null && first[it] != last[it] }
+            ?: (0..2).firstOrNull { first[it] != null }
+        val odo = odoFirst?.let { a -> odoLast?.let { b -> b - a } }
         return TripSummary(
             name = file.nameWithoutExtension,
             durationS = duration,
@@ -117,10 +140,12 @@ object TripAnalyzer {
             gainM = gain,
             lossM = loss,
             maxSpeedKmh = maxSpeed,
-            startPct = startPct,
-            endPct = endPct,
+            startPct = src?.let { first[it] },
+            endPct = src?.let { last[it] },
             minAlt = minAlt,
             maxAlt = maxAlt,
+            batterySource = src?.let { names[it] },
+            odometerKm = odo,
         )
     }
 }

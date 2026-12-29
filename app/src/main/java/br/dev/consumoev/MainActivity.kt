@@ -19,6 +19,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import br.dev.consumoev.geely.GeelyClient
+import br.dev.consumoev.geely.GeelyLoginActivity
 import java.io.File
 
 class MainActivity : Activity() {
@@ -28,6 +30,8 @@ class MainActivity : Activity() {
     private lateinit var startButton: Button
     private lateinit var liveText: TextView
     private lateinit var carText: TextView
+    private lateinit var cloudText: TextView
+    private lateinit var cloudButton: Button
     private lateinit var pctInput: EditText
     private lateinit var capInput: EditText
     private lateinit var tripsBox: LinearLayout
@@ -71,6 +75,13 @@ class MainActivity : Activity() {
         capInput.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         capInput.setText(Prefs.capacity(this).fmt(1))
         root.addView(inputRow(capInput, "Salvar") { saveCapacity() })
+
+        root.addView(header("Nuvem Geely (app remoto)"))
+        cloudText = mono()
+        root.addView(cloudText)
+        cloudButton = Button(this)
+        cloudButton.setOnClickListener { startActivity(Intent(this, GeelyLoginActivity::class.java)) }
+        root.addView(cloudButton)
 
         root.addView(header("Dados do carro (Android Auto)"))
         carText = mono()
@@ -205,6 +216,18 @@ class MainActivity : Activity() {
             appendLine("Velocidade   ${s.carSpeedKmh.fmt(0, " km/h")} (${s.carSpeedStatus})")
             append("Odômetro     ${s.carOdometerKm.fmt(1, " km")} (${s.carOdometerStatus})")
             s.carMessage?.let { append("\n$it") }
+        }
+
+        val geely = GeelyClient.get(this).store
+        cloudButton.text = if (geely.ready) "Conta Geely: testar / reconfigurar" else "Conectar conta Geely"
+        cloudText.text = buildString {
+            appendLine("Conta        ${if (geely.ready) "conectada (carro …${geely.vin?.takeLast(4)})" else "não conectada"}")
+            appendLine("Bateria      ${s.cloudSocPct.fmt(0, "%")}  autonomia ${s.cloudRangeKm.fmt(0, " km")}")
+            appendLine("Odômetro     ${s.cloudOdometerKm.fmt(1, " km")}")
+            val carAge = s.cloudUpdateMs?.let { (System.currentTimeMillis() - it) / 60000 }
+            val readAge = s.cloudReadMs?.let { (System.currentTimeMillis() - it) / 1000 }
+            appendLine("Dado do carro de ${carAge?.let { "$it min atrás" } ?: "—"}")
+            append("Última leitura ${readAge?.let { "há $it s" } ?: "—"} · ${s.cloudStatus}")
         }
 
         if (lastRecording && !s.recording) refreshTrips()
