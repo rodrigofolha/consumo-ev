@@ -7,9 +7,12 @@ foto() { sleep "${2:-2}"; adb exec-out screencap -p > "fotos/$1.png"; echo "foto
 toque() { adb shell input tap "$1" "$2"; }
 adb root; sleep 3; adb wait-for-device
 adb shell settings put global window_animation_scale 0
+adb shell settings put global hide_error_dialogs 1 # o emulador é lento; não deixa a janela de erro dele cobrir o app
+adb shell svc wifi disable; adb shell svc data disable # a conta é de mentira: nada pode chegar à Geely
+sleep 20
 adb install -r "$APK"
 adb logcat -c
-adb shell am start -W -n $A; foto 1-primeira-vez 8
+adb shell am start -W -n $A; foto 1-primeira-vez 30
 adb shell am force-stop $P
 # dados de exemplo + conta de mentira (a leitura do carro vai falhar, e o app precisa lidar com isso)
 D=/data/media/0/Android/data/$P/files/trips; adb shell mkdir -p $D; adb push "$DADOS/." $D/
@@ -22,15 +25,17 @@ prefs telas '<string name="prefs">{&quot;unidade&quot;:&quot;kwh&quot;,&quot;tar
 adb shell "chown -R $U:$U /data/data/$P/shared_prefs; restorecon -R /data/data/$P/shared_prefs"
 adb shell am start -W -n $A; sleep 6
 adb shell input keyevent KEYCODE_BACK # fecha um possível pedido de permissão, sem sair do app
-adb shell am start -n $A; foto 2-diario 5
-adb shell input swipe 540 1700 540 500 300; foto 3-diario-rolado
-adb shell am start -n $A --es recarga r4; foto 4-recarga-da-notificacao 4
-adb shell input text "3850"; foto 5-teclado
+adb shell am start -n $A; foto 2-diario 12
+adb shell input swipe 540 1700 540 700 400; foto 3-diario-rolado 3
+adb shell am start -n $A --es recarga r4; foto 4-recarga-da-notificacao 6
+toque 540 1560; sleep 3; adb shell input text "38,50"; foto 5-teclado 3
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
-toque 540 2230; foto 6-consumo
-toque 900 2230; foto 7-ajustes
-adb shell input keyevent KEYCODE_BACK; sleep 1
-adb shell cmd uimode night yes; foto 8-escuro 5
+toque 540 2230; foto 6-consumo 3
+toque 900 2230; foto 7-ajustes 3
+toque 540 420; foto 7b-conta 3
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 2
+adb shell input swipe 540 1900 540 300 300; sleep 1; adb shell input swipe 540 1900 540 700 300; sleep 2; toque 600 1300; foto 7c-viagem 3
+adb shell cmd uimode night yes; foto 8-escuro 15
 echo "--- serviço:"; adb shell dumpsys activity services $P | grep -E "ServiceRecord|isForeground" | head
 echo "--- erros:"; adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: |CONSOLE" | head -40
 adb shell pidof $P > /dev/null && echo "app vivo" || echo "APP CAIU"

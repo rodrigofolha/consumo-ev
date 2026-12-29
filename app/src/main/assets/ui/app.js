@@ -154,7 +154,7 @@ function htmlPlaca() {
 function htmlAdvertencia() {
   const p = est.permissoes;
   const w = (t, a, b) => `<div class="adv"><p>${t}</p><button data-a="${a}">${b}</button></div>`;
-  if (est.carro.erro) return w('Não consegui ler o carro: ' + esc(est.carro.erro), 'conta', 'Ver conta');
+  if (est.carro.erro) return /expirou|recusad/i.test(est.carro.erro) ? w('A sessão da Geely expirou. Sem entrar de novo, as viagens não são anotadas.', 'conectar', 'Entrar') : w('O app não está conseguindo ler o carro. Ele continua tentando.', 'conta', 'Ver detalhes');
   if (!est.monitor.ligado) return w('O registro automático está desligado. As viagens não estão sendo anotadas.', 'monitor', 'Ligar');
   if (!p.bateria) return w('O Android pode pausar o registro para economizar bateria.', 'segundoplano', 'Liberar');
   if (!p.alarmes) return w('Falta permitir alarmes para o registro não atrasar.', 'segundoplano', 'Permitir');
