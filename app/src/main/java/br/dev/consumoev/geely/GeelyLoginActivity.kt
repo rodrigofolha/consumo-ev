@@ -1,35 +1,26 @@
 package br.dev.consumoev.geely
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
-import android.webkit.ConsoleMessage
-import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import br.dev.consumoev.fmt
-import java.io.ByteArrayInputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
-import org.json.JSONObject
+import kotlin.math.roundToInt
 
 /** Conecta o app à conta Geely: captcha → código por e-mail → carro → certificado → teste. */
 class GeelyLoginActivity : Activity() {
@@ -103,176 +94,117 @@ class GeelyLoginActivity : Activity() {
 
     // ---------- captcha ----------
 
-    @SuppressLint("SetJavaScriptEnabled")
     private fun openCaptcha() {
         val email = emailInput.text.toString().trim()
         if (!email.contains("@")) {
             log("Digite o e-mail da conta Geely")
             return
         }
-        val web = WebView(this)
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        web.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(520), 0f)
-        val userAgent = web.settings.userAgentString ?: "Mozilla/5.0"
-        web.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                val uri = request?.url ?: return null
-                val host = uri.host ?: return null
-                log("pedido ${host}${uri.path}")
-                return try {
-                    when {
-                        // O /load da Geely devolve caminhos sem a barra inicial ("www/js/..."):
-                        // corrigimos para "/www/js/..." antes de entregar ao captcha.
-                        host == GeelyConfig.CAPTCHA_HOST && uri.path == "/load" &&
-                            uri.getQueryParameter("callback") != "__probe" -> {
-                            val fixed = fixPaths(httpGet(uri.toString(), userAgent))
-                            WebResourceResponse("application/javascript", "utf-8", ByteArrayInputStream(fixed.toByteArray()))
-                        }
-                        // Endereço montado sem a barra ("captcha4.geely.comwww/..."): redireciona.
-                        host.startsWith(GeelyConfig.CAPTCHA_HOST) && host != GeelyConfig.CAPTCHA_HOST -> {
-                            val rest = host.removePrefix(GeelyConfig.CAPTCHA_HOST)
-                            val url = "https://${GeelyConfig.CAPTCHA_HOST}/$rest${uri.path ?: ""}"
-                            log("corrigido para $url")
-                            WebResourceResponse(mimeOf(url), "utf-8", ByteArrayInputStream(httpGetBytes(url, userAgent)))
-                        }
-                        else -> null
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(16), dp(8), dp(16), 0)
+        val info = TextView(this)
+        info.textSize = 14f
+        val view = SlideCaptchaView(this)
+        val bar = SeekBar(this)
+        bar.max = 1000
+        box.addView(info)
+        box.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        box.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+
+        var challenge: GeeTestSlide.Challenge? = null
+        val track = ArrayList<IntArray>()
+        var t0 = 0L
+
+        fun loadChallenge() {
+            challenge = null
+            info.text = "Carregando desafio…"
+            bar.isEnabled = false
+            bar.progress = 0
+            view.offsetPx = 0f
+            io.execute {
+                try {
+                    val ch = GeeTestSlide.load()
+                    val bg = BitmapFactory.decodeByteArray(ch.bg, 0, ch.bg.size)
+                    val piece = BitmapFactory.decodeByteArray(ch.slice, 0, ch.slice.size)
+                    if (bg == null || piece == null) throw GeelyException("Imagem do captcha inválida")
+                    ui.post {
+                        challenge = ch
+                        view.setImages(bg, piece, ch.ypos)
+                        info.text = "Arraste a barra até a peça encaixar no buraco da imagem."
+                        bar.isEnabled = true
                     }
                 } catch (e: Exception) {
-                    log("falha ao buscar ${host}${uri.path}: ${e.javaClass.simpleName} ${e.message}")
-                    null
+                    val msg = e.message ?: e.javaClass.simpleName
+                    ui.post { info.text = "Erro ao carregar o desafio: $msg" }
+                    log("✗ captcha: $msg")
                 }
             }
-
-            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                log("Rede: ${error?.description} em ${request?.url?.host}${request?.url?.path}")
-            }
-
-            override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {
-                log("HTTP ${errorResponse?.statusCode} em ${request?.url?.host}${request?.url?.path}")
-            }
         }
-        web.webChromeClient = object : WebChromeClient() {
-            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                consoleMessage?.let { log("console: ${it.message()}") }
-                return true
+
+        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                t0 = SystemClock.uptimeMillis()
+                track.clear()
+                track.add(intArrayOf(0, 0, 0))
             }
-        }
-        web.addJavascriptInterface(CaptchaBridge(email), "Android")
-        web.loadDataWithBaseURL("https://${GeelyConfig.CAPTCHA_HOST}/", captchaHtml(), "text/html", "utf-8", null)
-        captchaDialog = AlertDialog.Builder(this)
-            .setTitle("Resolva o captcha")
-            .setView(web)
+
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                val x = progress / 1000f * view.maxOffsetPx
+                view.offsetPx = x
+                if (t0 > 0) track.add(intArrayOf(x.roundToInt(), 0, (SystemClock.uptimeMillis() - t0).toInt()))
+            }
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                val ch = challenge ?: return
+                val answer = (bar.progress / 1000f * view.maxOffsetPx).roundToInt()
+                val passtime = (SystemClock.uptimeMillis() - t0).toInt().coerceAtLeast(300)
+                val pts = thin(track)
+                bar.isEnabled = false
+                info.text = "Conferindo…"
+                io.execute {
+                    try {
+                        val v = GeeTestSlide.verify(ch, answer, passtime, pts)
+                        ui.post {
+                            captchaDialog?.dismiss()
+                            runStep("Envio do código") {
+                                client.sendOtp(email, v)
+                                log("Código enviado para $email. Confira a caixa de entrada (e o spam).")
+                            }
+                        }
+                    } catch (e: Exception) {
+                        val msg = e.message ?: e.javaClass.simpleName
+                        log("captcha: $msg")
+                        ui.post {
+                            info.text = msg
+                            ui.postDelayed({ loadChallenge() }, 1500)
+                        }
+                    }
+                }
+            }
+        })
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Encaixe a peça")
+            .setView(box)
             .setCancelable(false)
             .setNegativeButton("Fechar", null)
+            .setNeutralButton("Outro desafio", null)
             .show()
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener { loadChallenge() }
+        captchaDialog = dialog
         log("Abrindo captcha…")
+        loadChallenge()
     }
 
-    private fun fixPaths(text: String): String {
-        val a = Regex("""([:\[,]\s*)"www/""").replace(text) { m -> m.groupValues[1] + "\"/www/" }
-        return Regex(""""(js|css|bg|slice|gct_path|static_path)"\s*:\s*"(?![/h])""")
-            .replace(a) { m -> "\"${m.groupValues[1]}\":\"/" }
-    }
-
-    private fun mimeOf(url: String): String = when {
-        url.contains(".js") -> "application/javascript"
-        url.contains(".css") -> "text/css"
-        url.contains(".png") -> "image/png"
-        url.contains(".jpg") || url.contains(".jpeg") -> "image/jpeg"
-        url.contains(".webp") -> "image/webp"
-        else -> "application/octet-stream"
-    }
-
-    private fun httpGetBytes(url: String, userAgent: String): ByteArray {
-        val c = URL(url).openConnection() as HttpURLConnection
-        try {
-            c.connectTimeout = 15_000
-            c.readTimeout = 15_000
-            c.setRequestProperty("User-Agent", userAgent)
-            c.setRequestProperty("Referer", "https://${GeelyConfig.CAPTCHA_HOST}/")
-            val code = c.responseCode
-            if (code != 200) throw GeelyException("HTTP $code")
-            return c.inputStream.use { it.readBytes() }
-        } finally {
-            c.disconnect()
-        }
-    }
-
-    private fun httpGet(url: String, userAgent: String): String = String(httpGetBytes(url, userAgent), Charsets.UTF_8)
-
-    private fun captchaHtml(): String = """
-        <!DOCTYPE html><html><head>
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>body{font-family:sans-serif;padding:12px;min-height:480px}
-        #diag{font-family:monospace;font-size:11px;color:#555;margin-top:12px;word-break:break-all}</style>
-        </head><body>
-        <p id="msg">Carregando captcha…</p>
-        <div id="diag"></div>
-        <script>
-        var t0 = Date.now(), ready = false;
-        function say(t){ document.getElementById('msg').innerText = t; }
-        function diag(t){
-          var line = '[' + ((Date.now() - t0) / 1000).toFixed(1) + 's] ' + t;
-          var d = document.createElement('div'); d.innerText = line;
-          document.getElementById('diag').appendChild(d);
-          try { Android.diag(line); } catch (e) {}
-        }
-        window.onerror = function (m, src, line) { diag('erro JS: ' + m + ' @' + String(src || '').split('?')[0] + ':' + line); };
-        function uuid(){ return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c){ var r = Math.random()*16|0; return (c=='x'?r:(r&3|8)).toString(16); }); }
-
-        // 1) teste direto: o servidor de captcha da Geely responde?
-        window.__probe = function (d) {
-          var x = d && d.data ? {type: d.data.captcha_type, static: d.data.static_servers, js: d.data.js} : d;
-          diag('/load: ' + (d && d.status) + ' ' + JSON.stringify(x).slice(0, 220));
-        };
-        var p = document.createElement('script');
-        p.src = 'https://${GeelyConfig.CAPTCHA_HOST}/load?captcha_id=${GeelyConfig.CAPTCHA_ID}&challenge=' + uuid() +
-                '&client_type=web&lang=eng&callback=__probe';
-        p.onerror = function(){ diag('/load: falha de rede'); };
-        document.head.appendChild(p);
-
-        // 2) carrega o captcha de verdade
-        var g = document.createElement('script');
-        g.src = 'https://static.geetest.com/v4/gt4.js';
-        g.onerror = function(){ diag('gt4.js: falha de rede'); say('Não foi possível carregar o captcha.'); };
-        g.onload = function () {
-          diag('gt4.js carregado');
-          initGeetest4({
-            captchaId: '${GeelyConfig.CAPTCHA_ID}',
-            product: 'bind',
-            language: 'eng',
-            protocol: 'https://',
-            apiServers: ['${GeelyConfig.CAPTCHA_HOST}']
-          }, function (c) {
-            diag('init ok');
-            c.onReady(function(){ ready = true; diag('pronto'); say('Resolva o desafio.'); c.showCaptcha(); })
-             .onSuccess(function(){ Android.onResult(JSON.stringify(c.getValidate())); })
-             .onError(function(e){ diag('erro do captcha: ' + JSON.stringify(e)); say('O captcha deu erro (veja abaixo).'); })
-             .onClose(function(){ say('Captcha fechado. Toque em Fechar e tente de novo.'); });
-          });
-        };
-        document.head.appendChild(g);
-        setTimeout(function(){ if (!ready) { diag('sem resposta do captcha em 20 s'); say('O captcha não carregou. Mande um print desta tela.'); } }, 20000);
-        </script></body></html>
-    """.trimIndent()
-
-    private inner class CaptchaBridge(private val email: String) {
-        @JavascriptInterface
-        fun onResult(json: String) {
-            ui.post {
-                captchaDialog?.dismiss()
-                runStep("Envio do código") {
-                    client.sendOtp(email, JSONObject(json))
-                    log("Código enviado para $email. Confira a caixa de entrada (e o spam).")
-                }
-            }
-        }
-
-        @JavascriptInterface
-        fun diag(line: String) {
-            log("captcha $line")
-        }
+    /** Reduz o trajeto a no máximo ~40 pontos, mantendo o primeiro e o último. */
+    private fun thin(points: List<IntArray>): List<IntArray> {
+        if (points.size <= 40) return points.toList()
+        val step = points.size / 39.0
+        val out = (0 until 39).map { points[(it * step).toInt()] }.toMutableList()
+        out.add(points.last())
+        return out
     }
 
     // ---------- passos ----------
