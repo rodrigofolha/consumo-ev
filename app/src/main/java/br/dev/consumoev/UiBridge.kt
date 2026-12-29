@@ -249,6 +249,14 @@ class UiBridge(private val act: MainActivity, private val web: WebView) {
         }
     }
 
+    /** Página de créditos do mapa. */
+    @JavascriptInterface
+    fun creditoMapa() {
+        ui.post {
+            runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.openstreetmap.org/copyright"))) }
+        }
+    }
+
     /** Nome da rua, do bairro e da cidade (serviço de endereços do Android; precisa de internet). */
     @JavascriptInterface
     fun endereco(key: String, lat: Double, lon: Double) {

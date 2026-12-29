@@ -320,6 +320,7 @@ function telaViagem(id) {
     ${c.txt ? `<div class="destaque n"><b>${c.txt}</b><span>${unid()}</span></div>` : `<div class="destaque"><span>${maius(c.sem)}</span></div>`}
     ${c.aprox && lim && lim.length > 1 ? `<p class="nota">Fica entre ${nf(lim[0], 1)} e ${nf(lim[1], 1)}. A Geely informa a bateria sem casas decimais, e numa viagem curta 1% faz diferença.</p>` : v.gasto !== null && v.gasto < 2 ? `<p class="nota" style="padding:4px var(--margem) 0">A bateria caiu ${v.gasto <= 0 ? 'menos de 1%' : '1%'}. Agrupe com outras viagens para ter um número confiável.</p>` : ''}
     <div class="perfil" id="perfil"></div>
+    ${htmlMapa(v)}
     <dl class="ficha">${linha('Distância', km(v.km))}${linha('Tempo', duracao(v.t1 - v.t0), v.media ? `média de ${nf(v.media)} km/h${v.vmax ? `, máxima de ${nf(v.vmax)}` : ''}` : '')}
       ${v.soc0 !== null ? linha('Bateria', `${pct(v.soc0)} → ${pct(v.soc1)}`, v.entrou ? `com ${nf(v.entrou)}% recarregados no caminho` : '') : ''}
       ${linha('Energia', v.kwh === null ? null : nf(v.kwh, 1) + ' kWh')}${linha('Custo', v.custo === null || v.custo === undefined ? null : reais(v.custo), v.custo ? `${reais(v.custo / v.km)} por km` : '')}
@@ -327,7 +328,6 @@ function telaViagem(id) {
       ${v.bordo ? linha('Computador de bordo', nf(converte(v.bordo), 1) + ' ' + unid()) : ''}
       ${v.vao >= 10 ? linha('Maior trecho sem sinal', duracao(v.vao * D.MIN), v.gps ? 'percurso completado pelo GPS do celular' : '') : ''}</dl>
     ${ps.length ? `<section class="sec"><h2>Onde a bateria foi</h2><p class="nota">Consumo em ${unid()} por parte do caminho.</p></section><div class="partes">${ps.map(p => `<div class="parte"><div><b class="n">Do km ${nf(p.a)} ao ${nf(p.b)}</b><p class="n">${[p.sobe - p.desce > 30 ? `sobe ${nf(p.sobe - p.desce)} m` : p.desce - p.sobe > 30 ? `desce ${nf(p.desce - p.sobe)} m` : 'plano', p.media ? `${nf(p.media)} km/h` : '', p.semSinal ? 'com trecho sem sinal' : ''].filter(Boolean).join(', ')}</p></div><span class="c n">${nf(converte(p.consumo), 1)}</span><div class="medidor"><i style="width:${p.consumo / max * 100}%"></i></div></div>`).join('')}</div>` : ''}
-    ${htmlTraco([v])}
     <div class="pe-acoes">${v.ate.lat !== null ? `<button class="txt" data-a="mapa" data-lat="${v.ate.lat}" data-lon="${v.ate.lon}">Abrir a chegada no mapa</button>` : ''}
       <button class="txt" data-a="enviar" data-arq="${esc(v.arquivo)}">Enviar os dados desta viagem</button><button class="txt perigo" data-a="apagarviagem" data-id="${esc(v.id)}">Apagar viagem</button></div>`;
 }
@@ -336,26 +336,130 @@ function telaGrupo(g) {
   return topo('Diário', `<button class="txt" data-a="renomear" data-id="${esc(g.id)}">Mudar nome</button>`) + `<div class="titulo" style="padding-top:6px"><h1>${esc(g.nome)}</h1><p class="n">${datas(g.t0, g.t1)}, das ${hh(g.t0)} às ${hh(g.t1)}</p></div>
     ${c.txt ? `<div class="destaque n"><b>${c.txt}</b><span>${unid()}</span></div>` : `<div class="destaque"><span>${maius(c.sem)}</span></div>`}
     <div class="perfil" id="perfil"></div>
+    ${htmlMapa(g)}
     <dl class="ficha">${linha('Distância', km(g.km), plural(g.viagens.length, 'trecho', 'trechos'))}${linha('Tempo dirigindo', duracao(g.movimento), g.media ? `média de ${nf(g.media)} km/h` : '')}${linha('Energia usada', g.kwh === null ? null : nf(g.kwh, 1) + ' kWh')}
       ${linha('Custo da energia usada', g.custo === null ? null : reais(g.custo), g.custo ? `${reais(g.custo / g.km)} por km` : '')}${g.recargas.length ? linha('Pago em recargas', g.pago === null ? 'falta informar' : reais(g.pago), plural(g.recargas.length, 'recarga', 'recargas')) : ''}
       ${g.sobe || g.desce ? linha('Relevo', `subiu ${nf(g.sobe)} m`, `desceu ${nf(g.desce)} m`) : ''}</dl>
     <section class="sec"><h2>Trechos e recargas</h2></section><div class="lista" style="margin-top:10px">${g.itens.slice().reverse().map((it, i, xs) => (i ? elo(it, xs[i - 1]) : '') + (it.tipo === 'viagem' ? htmlViagem(it, i === xs.length - 1 ? 'ultimo' : '') : htmlRecarga(it))).join('')}</div>
-    ${htmlTraco(g.viagens)}
     <div class="pe-acoes"><button class="txt perigo" data-a="desagrupar" data-id="${esc(g.id)}">Desagrupar</button><p class="nota">Os trechos e as recargas voltam separados para o diário. Nada é apagado.</p></div>`;
 }
 
-/* Desenho do percurso (sem mapa de fundo, para funcionar sem internet). */
-function htmlTraco(vs) {
-  const segs = vs.map(v => (v.gps || v.pontos).filter(p => p.lat !== null && p.lat !== undefined)).filter(s => s.length > 3);
-  const todos = segs.flat();
-  if (todos.length < 6) return '';
-  const la = todos.map(p => p.lat), lo = todos.map(p => p.lon), k = Math.cos((Math.min(...la) + Math.max(...la)) / 2 * Math.PI / 180);
-  const x0 = Math.min(...lo) * k, x1 = Math.max(...lo) * k, y0 = Math.min(...la), y1 = Math.max(...la);
-  const W = 340, H = Math.max(120, Math.min(300, W * (y1 - y0) / ((x1 - x0) || 1e-6))), m = 26, e = Math.min((W - 2 * m) / ((x1 - x0) || 1e-6), (H - 2 * m) / ((y1 - y0) || 1e-6));
-  const X = p => (W - (x1 - x0) * e) / 2 + (p.lon * k - x0) * e, Y = p => (H + (y1 - y0) * e) / 2 - (p.lat - y0) * e;
-  const f = todos[0], u = todos[todos.length - 1];
-  return `<section class="sec"><h2>Percurso</h2></section><div class="traco"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Desenho do percurso">${segs.map(s => `<path d="M${s.map(p => X(p).toFixed(1) + ' ' + Y(p).toFixed(1)).join('L')}"/>`).join('')}
-    <circle cx="${X(f)}" cy="${Y(f)}" r="6" fill="var(--painel)" stroke="var(--texto)" stroke-width="3"/><circle cx="${X(u)}" cy="${Y(u)}" r="7" fill="var(--texto)"/></svg></div>`;
+/* ---------- mapa: imagens do OpenStreetMap com o percurso por cima ---------- */
+const comLugar = v => (v.gps || v.pontos).filter(p => p.lat !== null && p.lat !== undefined);
+const temMapa = v => (v.tipo === 'grupo' ? v.viagens : [v]).some(x => comLugar(x).length > 1);
+function htmlMapa(v) {
+  if (!temMapa(v)) return '';
+  const vs = v.tipo === 'grupo' ? v.viagens : [v];
+  const aprox = vs.some(x => !x.gps);
+  return `<section class="mapa-bloco"><div class="mapa" id="mapa"></div>
+    ${aprox ? '<p class="nota">Sem o GPS do celular, o traço liga em linha reta os pontos que o carro enviou, um a cada 2 minutos ou mais.</p>' : ''}</section>`;
+}
+const mundo = p => { const s = Math.sin(p.lat * Math.PI / 180); return { x: (p.lon + 180) / 360, y: 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI) }; };
+
+function criarMapa(el, v, cheio) {
+  const linhas = (v.tipo === 'grupo' ? v.viagens : [v]).map(x => ({ v: x, gps: !!x.gps, ps: comLugar(x).map(p => Object.assign({ m: mundo(p), p }, {})) })).filter(l => l.ps.length > 1);
+  const cargas = (v.tipo === 'grupo' ? v.recargas : []).filter(r => r.lat !== null).map(r => ({ m: mundo(r), r }));
+  const todos = linhas.flatMap(l => l.ps).concat(cargas);
+  el.innerHTML = `<div class="ladrilhos"></div><svg class="sobre" aria-hidden="true"></svg><p class="semmapa" hidden>Sem internet para carregar o mapa</p>
+    ${cheio ? '<div class="zoom"><button data-z="1" aria-label="Aproximar">+</button><button data-z="-1" aria-label="Afastar">−</button></div>' : '<button class="ampliar" data-a="ampliar" aria-label="Abrir o mapa em tela cheia"></button>'}
+    <button class="credito" data-a="credito">© OpenStreetMap</button>`;
+  const camada = el.querySelector('.ladrilhos'), svg = el.querySelector('.sobre'), sem = el.querySelector('.semmapa');
+  const W = el.clientWidth, H = el.clientHeight, fotos = new Map();
+  let falhas = 0, vieram = 0, marca = null;
+  const xs = todos.map(t => t.m.x), ys = todos.map(t => t.m.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const folga = cheio ? 48 : 30;
+  const Z0 = Math.min(16, Math.log2(Math.min((W - 2 * folga) / Math.max(x1 - x0, 1e-7), (H - 2 * folga) / Math.max(y1 - y0, 1e-7)) / 256));
+  const vis = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Z0 };
+  const tam = () => 256 * Math.pow(2, vis.z);
+  const tela = m => [(m.x - vis.x) * tam() + W / 2, (m.y - vis.y) * tam() + H / 2];
+
+  const compr = t => t.reduce((s, q, i) => s + (i ? Math.hypot(q.xy[0] - t[i - 1].xy[0], q.xy[1] - t[i - 1].xy[1]) : 0), 0);
+
+  function pintarMapa() {
+    const z = Math.max(1, Math.min(19, Math.ceil(vis.z - 0.3))), n = Math.pow(2, z), lado = tam() / n;
+    const quer = new Set(), cx = vis.x * n, cy = vis.y * n, dx = W / 2 / lado, dy = H / 2 / lado;
+    for (let i = Math.floor(cx - dx); i <= Math.floor(cx + dx); i++) for (let j = Math.max(0, Math.floor(cy - dy)); j <= Math.min(n - 1, Math.floor(cy + dy)); j++) {
+      const k = `${z}/${((i % n) + n) % n}/${j}`;
+      quer.add(k);
+      if (!fotos.has(k)) {
+        const f = new Image(), o = { f, z, i, j, ok: false };
+        f.alt = ''; f.draggable = false; f.decoding = 'async';
+        f.onload = () => { o.ok = true; vieram++; f.style.visibility = 'visible'; sem.hidden = true; limpar(quer); };
+        f.onerror = () => { falhas++; fotos.delete(k); f.remove(); sem.hidden = vieram > 0; };
+        f.style.visibility = 'hidden';
+        f.src = `/mapa/${k}.png`;
+        fotos.set(k, o); camada.appendChild(f);
+      }
+    }
+    fotos.forEach(o => {
+      const l = tam() / Math.pow(2, o.z), a = (o.i - vis.x * Math.pow(2, o.z)) * l + W / 2, b = (o.j - vis.y * Math.pow(2, o.z)) * l + H / 2;
+      o.f.style.transform = `translate(${a}px,${b}px)`; o.f.style.width = o.f.style.height = Math.ceil(l * 100) / 100 + 0.5 + 'px'; o.f.style.zIndex = o.z === z ? 2 : 1;
+    });
+    limpar(quer);
+    let g = '';
+    for (const l of linhas) {
+      const t = l.ps.map(p => ({ xy: tela(p.m), t: p.p.t }));
+      const d = 'M' + t.map(q => q.xy.map(c => c.toFixed(1)).join(' ')).join('L');
+      g += `<path class="m-borda" d="${d}"/>` + (l.gps ? `<path class="m-rota" d="${d}"/>` : t.slice(1).map((q, i) => `<path class="m-rota ${q.t - t[i].t > 10 * D.MIN ? 'm-vao' : ''}" d="M${t[i].xy.map(c => c.toFixed(1)).join(' ')}L${q.xy.map(c => c.toFixed(1)).join(' ')}"/>`).join('') + (compr(t) / t.length < 14 ? '' : t.map(q => `<circle class="m-ponto" cx="${q.xy[0].toFixed(1)}" cy="${q.xy[1].toFixed(1)}" r="3"/>`).join('')));
+    }
+    const pri = tela(linhas[0].ps[0].m), ul = linhas[linhas.length - 1].ps, ult = tela(ul[ul.length - 1].m);
+    g += `<circle class="m-saida" cx="${pri[0]}" cy="${pri[1]}" r="7"/><circle class="m-chegada" cx="${ult[0]}" cy="${ult[1]}" r="8"/>`;
+    g += cargas.map(c => { const [a, b] = tela(c.m); return `<g transform="translate(${a - 12} ${b - 12})"><rect class="m-carga" width="24" height="24" rx="5"/><path transform="translate(4 4) scale(.67)" fill="#fff" d="M13.5 2 5 13.5h5.5L9.5 22 19 9.8h-6z"/></g>`; }).join('');
+    if (marca) { const [a, b] = tela(marca.m); g += `<circle class="m-marca" cx="${a}" cy="${b}" r="9"/>`; }
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = g;
+  }
+  /* Tira as imagens de outro zoom só quando as novas já cobriram a tela. */
+  function limpar(quer) {
+    if ([...quer].some(k => !fotos.has(k) || !fotos.get(k).ok)) return;
+    fotos.forEach((o, k) => { if (!quer.has(k)) { o.f.remove(); fotos.delete(k); } });
+  }
+  let agendado = 0;
+  const pedir = () => { if (!agendado) agendado = requestAnimationFrame(() => { agendado = 0; pintarMapa(); }); };
+  const aproximar = (dz, px = W / 2, py = H / 2) => {
+    const a = { x: vis.x + (px - W / 2) / tam(), y: vis.y + (py - H / 2) / tam() };
+    vis.z = Math.max(4, Math.min(18, vis.z + dz));
+    vis.x = a.x - (px - W / 2) / tam(); vis.y = a.y - (py - H / 2) / tam();
+    pedir();
+  };
+  if (cheio) {
+    const dedos = new Map(); let antes = null, andou = 0, ultimoToque = 0;
+    const media = () => { const q = [...dedos.values()]; return { x: q.reduce((s, p) => s + p.x, 0) / q.length, y: q.reduce((s, p) => s + p.y, 0) / q.length, d: q.length > 1 ? Math.hypot(q[0].x - q[1].x, q[0].y - q[1].y) : 0 }; };
+    const pos = e => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    el.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; el.setPointerCapture(e.pointerId); dedos.set(e.pointerId, pos(e)); antes = media(); if (dedos.size === 1) andou = 0; });
+    el.addEventListener('pointermove', e => {
+      if (!dedos.has(e.pointerId)) return;
+      dedos.set(e.pointerId, pos(e));
+      const m = media(); andou += Math.hypot(m.x - antes.x, m.y - antes.y);
+      vis.x -= (m.x - antes.x) / tam(); vis.y -= (m.y - antes.y) / tam();
+      if (m.d && antes.d) aproximar(Math.log2(m.d / antes.d), m.x, m.y);
+      antes = m; pedir();
+    });
+    const solta = e => {
+      if (!dedos.delete(e.pointerId)) return;
+      if (dedos.size) { antes = media(); andou = 99; return; }
+      if (andou > 8 || e.type === 'pointercancel') return;
+      const p = pos(e);
+      if (e.timeStamp - ultimoToque < 300) aproximar(1, p.x, p.y); else mostrar(p);
+      ultimoToque = e.timeStamp;
+    };
+    el.addEventListener('pointerup', solta); el.addEventListener('pointercancel', solta);
+    el.querySelectorAll('.zoom button').forEach(b => b.addEventListener('click', () => aproximar(+b.dataset.z)));
+  }
+  /* Toque no percurso: diz como o carro estava naquele ponto. */
+  function mostrar(p) {
+    let melhor = null, dist = 34;
+    for (const l of linhas) for (const q of l.ps) { const [a, b] = tela(q.m), d = Math.hypot(a - p.x, b - p.y); if (d < dist) { dist = d; melhor = { q, v: l.v }; } }
+    marca = melhor && melhor.q; pedir();
+    const t = $('#leitura-mapa');
+    if (!melhor) { t.className = 'leitura vazia'; t.textContent = 'Toque no percurso para ver bateria, altitude e hora.'; return; }
+    const { q: { p: x }, v: vv } = melhor, soc = D.interpolar(vv.pontos, 'km', x.km, 'soc');
+    t.className = 'leitura n';
+    t.innerHTML = `<span>km ${nf(x.km, vv.km < 30 ? 1 : 0)}</span><span>${hh(x.t)}</span>${soc === null ? '' : `<span>${pct(soc)}</span>`}${x.alt === null || x.alt === undefined ? '' : `<span>${nf(x.alt)} m</span>`}${x.v === null || x.v === undefined ? '' : `<span>${nf(x.v)} km/h</span>`}`;
+  }
+  pintarMapa();
+}
+function telaMapa() {
+  return topo('Viagem') + '<div class="mapa cheio" id="mapa"></div><div class="pe-mapa"><p class="leitura vazia" id="leitura-mapa">Toque no percurso para ver bateria, altitude e hora.</p></div>';
 }
 
 /* ---------- perfil da estrada: bateria em cima, relevo embaixo, mesmo eixo de km ---------- */
@@ -591,14 +695,16 @@ function avisar(t) { const a = $('#aviso'); a.textContent = t; a.classList.add('
 
 /* ---------- navegação ---------- */
 const ABAS = [['diario', 'Diário', I.diario], ['consumo', 'Consumo', I.consumo], ['ajustes', 'Ajustes', I.ajustes]];
-const TELAS = { diario: telaDiario, consumo: telaConsumo, ajustes: telaAjustes, viagem: () => telaViagem(rota.id), conta: telaConta, lugares: telaLugares, arquivos: telaArquivos };
+const TELAS = { diario: telaDiario, consumo: telaConsumo, ajustes: telaAjustes, viagem: () => telaViagem(rota.id), mapa: telaMapa, conta: telaConta, lugares: telaLugares, arquivos: telaArquivos };
 function pintar(manterRolagem = true) {
   const y = tela.scrollTop;
   document.documentElement.dataset.tema = est.escuro ? 'escuro' : 'claro';
   tela.innerHTML = TELAS[rota.tela]();
   abas.hidden = !!marcando || !ABAS.some(a => a[0] === rota.tela);
   abas.innerHTML = ABAS.map(([k, t, i]) => `<button data-a="aba" data-t="${k}" ${k === rota.tela ? 'aria-current="page"' : ''}>${i}${t}</button>`).join('');
+  tela.classList.toggle('inteira', rota.tela === 'mapa');
   if (rota.tela === 'viagem') desenharPerfil();
+  if ($('#mapa')) { const v = achar(rota.id); if (v) criarMapa($('#mapa'), v, rota.tela === 'mapa'); }
   if (rota.tela === 'conta') ligarCaptcha();
   tela.scrollTop = manterRolagem ? y : 0;
 }
@@ -647,6 +753,7 @@ const A = {
   nomear: b => { const la = +b.dataset.lat, lo = +b.dataset.lon; if (b.dataset.lat === 'null') return avisar('Esta viagem não tem a posição deste local'); folhaLugar(la, lo); },
   salvarlugar: b => { const n = $('#l-nome').value.trim(), p = { lat: +b.dataset.lat, lon: +b.dataset.lon }; if (!n) return avisar('Digite um nome'); lugares = lugares.filter(l => D.distanciaM(l, p) >= 180).concat([{ nome: n, lat: p.lat, lon: p.lon }]); grava('lugares', lugares); fecharFolha(); pintar(); avisar('Nome salvo'); },
   apagarlugar: b => { lugares.splice(+b.dataset.i, 1); grava('lugares', lugares); fecharFolha(); pintar(); },
+  ampliar: () => ir({ tela: 'mapa', id: rota.id }), credito: () => N.creditoMapa(),
   mapa: b => N.mapa(+b.dataset.lat, +b.dataset.lon), enviar: b => N.enviar(b.dataset.arq), enviartudo: () => N.enviar(''),
   apagarviagem: b => confirmar('Apagar esta viagem?', 'Ela sai do diário e das médias. Não dá para desfazer.', 'apagarviagemsim', 'Apagar viagem', `data-id="${esc(b.dataset.id)}"`),
   apagarviagemsim: async b => { const v = achar(b.dataset.id); N.apagarArquivo(v.arquivo); fecharFolha(); await carregar(); versao = JSON.parse(N.estado()).versao; voltar(); avisar('Viagem apagada'); },
@@ -687,11 +794,11 @@ async function sincronizar(repintar) {
   if (est.versao !== versao) { versao = est.versao; await carregar(); repintar = true; }
   if (antes.carro.lido !== est.carro.lido || est.carro.erro) lendo = false;
   const mudou = mudouTema || antes.monitor.ligado !== est.monitor.ligado || antes.conta.pronta !== est.conta.pronta || antes.gravacao.ativa !== est.gravacao.ativa || JSON.stringify(antes.permissoes) !== JSON.stringify(est.permissoes);
-  if ((repintar || mudou) && rota.tela !== 'conta') pintar(); else vivo();
+  if ((repintar || mudou) && rota.tela !== 'conta' && rota.tela !== 'mapa') pintar(); else vivo();
 }
 let tGeo;
 window.doAndroid = ev => {
-  if (ev.tipo === 'endereco') { if (ev.dados) { geo[ev.chave] = ev.dados; clearTimeout(tGeo); tGeo = setTimeout(() => { grava('geo', geo); if (folha.hidden && rota.tela !== 'conta') pintar(); }, 400); } return; }
+  if (ev.tipo === 'endereco') { if (ev.dados) { geo[ev.chave] = ev.dados; clearTimeout(tGeo); tGeo = setTimeout(() => { grava('geo', geo); if (folha.hidden && rota.tela !== 'conta' && rota.tela !== 'mapa') pintar(); }, 400); } return; }
   if (ev.tipo === 'abrir') { const abre = () => { const r = recargas.find(x => x.id === ev.recarga); if (r) { pilha = []; rota = { tela: 'diario' }; pintar(false); folhaRecarga(r); } }; return carregou ? sincronizar(true).then(abre) : void (pendente = abre); }
   if (ev.tipo === 'retomar') return void sincronizar(true);
   if (!conta || rota.tela !== 'conta') return;
@@ -711,5 +818,6 @@ versao = est.versao;
 pintar(false);
 carregar().then(() => { pintar(false); if (pendente) { pendente(); pendente = null; } });
 setInterval(() => { if (!document.hidden && folha.hidden) sincronizar(false); }, 3000);
-window.addEventListener('resize', () => { if (rota.tela === 'viagem') desenharPerfil(); });
+let larguraAnt = innerWidth;
+window.addEventListener('resize', () => { if (innerWidth !== larguraAnt && (rota.tela === 'viagem' || rota.tela === 'mapa')) { larguraAnt = innerWidth; pintar(); } });
 })();

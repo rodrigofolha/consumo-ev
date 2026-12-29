@@ -50,6 +50,8 @@ funciona sem internet, e o app junta as duas coisas na mesma viagem.
 - A leitura pela nuvem **não é oficial** e pode parar se a Geely mudar algo. Protocolo adaptado de
   [Geely Connect](https://github.com/YossiKon/geely-connect) (MIT).
 - Os dados ficam só no celular. Desinstalar apaga tudo: use Ajustes, Arquivos, **Enviar todos os dados** antes.
+- O mapa usa imagens do OpenStreetMap (gratuito, sem chave), guardadas no celular depois da primeira vez. O servidor deles
+  recebe a região vista, não a viagem. Mapa © contribuidores do OpenStreetMap.
 - Os nomes de rua e bairro vêm do serviço de endereços do Android, que recebe as coordenadas dos locais.
 - A tela para Android Auto existe, mas o Android Auto só aceita apps instalados pela Play Store.
 

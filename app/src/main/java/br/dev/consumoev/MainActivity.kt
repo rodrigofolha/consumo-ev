@@ -184,6 +184,10 @@ class MainActivity : Activity() {
                         val f = TripFiles.byName(this@MainActivity, path.removePrefix("/dados/arquivo/"))
                         if (f == null) reply(404, "text/plain", ByteArray(0)) else reply(200, "text/plain", f.readBytes())
                     }
+                    path.startsWith("/mapa/") -> {
+                        val img = MapTiles.get(this@MainActivity, path.removePrefix("/mapa/"))
+                        if (img == null) reply(404, "text/plain", ByteArray(0)) else reply(200, "image/png", img)
+                    }
                     path.startsWith("/ui/") -> reply(200, mime(path), assets.open(path.removePrefix("/")).use { it.readBytes() })
                     else -> reply(404, "text/plain", ByteArray(0))
                 }

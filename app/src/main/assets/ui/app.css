@@ -169,8 +169,20 @@ h1, h2, h3 { font-weight: 700; line-height: 1.2; text-wrap: balance; }
 .parte b { font-size: 16px; } .parte .c { text-align: right; font-size: 20px; font-weight: 700; } .parte p { font-size: 14px; color: var(--suave); }
 .medidor { grid-column: 1 / -1; height: 6px; margin-top: 6px; background: var(--trilho); } .medidor i { display: block; height: 100%; background: var(--caminho); }
 
-.traco { margin: 12px var(--margem) 0; background: var(--painel); border-radius: 10px; } .traco svg { display: block; width: 100%; }
-.traco path { fill: none; stroke: var(--caminho); stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; }
+.mapa-bloco { margin: 22px var(--margem) 0; } .mapa-bloco .nota { margin-top: 8px; font-size: 14px; }
+.mapa { position: relative; height: 240px; overflow: hidden; border-radius: 10px; background: var(--trilho); user-select: none; }
+.mapa.cheio { flex: 1; height: auto; min-height: 0; border-radius: 0; touch-action: none; }
+.ladrilhos img { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; pointer-events: none; }
+:root[data-tema="escuro"] .ladrilhos { filter: brightness(.82) saturate(.85); }
+.sobre { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
+.sobre path { fill: none; stroke-linejoin: round; stroke-linecap: round; } .sobre g path { fill: #fff; }
+.m-borda { stroke: #fff; stroke-width: 9; } .m-rota { stroke: #00704F; stroke-width: 5; } .m-vao { stroke-dasharray: 1 9; } .m-ponto { fill: #fff; stroke: #00704F; stroke-width: 2; }
+.m-saida { fill: #fff; stroke: #222D30; stroke-width: 3.5; } .m-chegada { fill: #222D30; stroke: #fff; stroke-width: 2.5; } .m-carga { fill: #0A4FA3; stroke: #fff; stroke-width: 2; } .m-marca { fill: #FFC72C; stroke: #222D30; stroke-width: 3; }
+.ampliar { position: absolute; inset: 0; z-index: 4; }
+.credito { position: absolute; right: 0; bottom: 0; z-index: 5; background: rgba(255,255,255,.88); color: #222D30; font-size: 12px; padding: 5px 8px 2px; border-radius: 6px 0 0 0; }
+.semmapa { position: absolute; left: 14px; top: 12px; z-index: 4; color: var(--suave); font-size: 14px; }
+.zoom { position: absolute; right: 14px; top: 14px; z-index: 5; display: grid; gap: 8px; } .zoom button { width: 48px; height: 48px; border-radius: 8px; background: var(--painel); border: 1.5px solid var(--linha); font-size: 26px; font-weight: 600; text-align: center; padding-top: 4px; }
+#tela.inteira { display: flex; flex-direction: column; overflow: hidden; padding: 0; } .pe-mapa { background: var(--painel); border-top: 1px solid var(--linha); padding: 15px 0 12px; }
 .pe-acoes { padding: 24px var(--margem) 0; display: flex; flex-direction: column; align-items: flex-start; }
 
 /* Consumo */

@@ -8,15 +8,21 @@ toque() { adb shell input tap "$1" "$2"; }
 adb root; sleep 3; adb wait-for-device
 adb shell settings put global window_animation_scale 0
 adb shell settings put global hide_error_dialogs 1 # o emulador é lento; não deixa a janela de erro dele cobrir o app
-adb shell svc wifi disable; adb shell svc data disable # a conta é de mentira: nada pode chegar à Geely
-sleep 20
+sleep 15
 adb install -r "$APK"
 adb logcat -c
 adb shell am start -W -n $A; foto 1-primeira-vez 30
 adb shell am force-stop $P
-# dados de exemplo + conta de mentira (a leitura do carro vai falhar, e o app precisa lidar com isso)
 D=/data/media/0/Android/data/$P/files/trips; adb shell mkdir -p $D; adb push "$DADOS/." $D/
 U=$(adb shell stat -c %u /data/data/$P | tr -d '\r'); adb shell "chown -R $U:ext_data_rw $D; chmod -R 770 $D"
+# 1) com internet e sem conta: mapa real e nomes dos lugares
+adb shell am start -W -n $A; foto 1b-sem-conta 15
+toque 600 1030; foto 1c-viagem-mapa 12
+adb shell input swipe 540 1700 540 900 400; foto 1d-mapa 6
+toque 540 1300; foto 1e-mapa-cheio 12
+adb shell am force-stop $P
+# 2) sem internet e com conta de mentira: a leitura do carro falha, e nada pode chegar à Geely
+adb shell svc wifi disable; adb shell svc data disable; sleep 5
 prefs() { echo "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map>$2</map>" > /tmp/$1.xml; adb shell mkdir -p /data/data/$P/shared_prefs; adb push /tmp/$1.xml /data/data/$P/shared_prefs/$1.xml; }
 prefs geely '<string name="email">teste@exemplo.com</string><string name="token">x</string><string name="userId">1</string><string name="vin">TESTE000000006063</string><string name="series">E22H-G</string><string name="region">NA</string><string name="certPem">x</string><string name="keyPkcs8">eA==</string>'
 AGORA=$(($(date +%s)*1000)); VISTO=$((AGORA-720000))
