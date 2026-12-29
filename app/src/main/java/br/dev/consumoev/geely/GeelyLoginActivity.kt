@@ -22,6 +22,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import br.dev.consumoev.fmt
+import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -111,7 +114,36 @@ class GeelyLoginActivity : Activity() {
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(520), 0f)
+        val userAgent = web.settings.userAgentString ?: "Mozilla/5.0"
         web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val uri = request?.url ?: return null
+                val host = uri.host ?: return null
+                log("pedido ${host}${uri.path}")
+                return try {
+                    when {
+                        // O /load da Geely devolve caminhos sem a barra inicial ("www/js/..."):
+                        // corrigimos para "/www/js/..." antes de entregar ao captcha.
+                        host == GeelyConfig.CAPTCHA_HOST && uri.path == "/load" &&
+                            uri.getQueryParameter("callback") != "__probe" -> {
+                            val fixed = fixPaths(httpGet(uri.toString(), userAgent))
+                            WebResourceResponse("application/javascript", "utf-8", ByteArrayInputStream(fixed.toByteArray()))
+                        }
+                        // Endereço montado sem a barra ("captcha4.geely.comwww/..."): redireciona.
+                        host.startsWith(GeelyConfig.CAPTCHA_HOST) && host != GeelyConfig.CAPTCHA_HOST -> {
+                            val rest = host.removePrefix(GeelyConfig.CAPTCHA_HOST)
+                            val url = "https://${GeelyConfig.CAPTCHA_HOST}/$rest${uri.path ?: ""}"
+                            log("corrigido para $url")
+                            WebResourceResponse(mimeOf(url), "utf-8", ByteArrayInputStream(httpGetBytes(url, userAgent)))
+                        }
+                        else -> null
+                    }
+                } catch (e: Exception) {
+                    log("falha ao buscar ${host}${uri.path}: ${e.javaClass.simpleName} ${e.message}")
+                    null
+                }
+            }
+
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                 log("Rede: ${error?.description} em ${request?.url?.host}${request?.url?.path}")
             }
@@ -136,6 +168,38 @@ class GeelyLoginActivity : Activity() {
             .show()
         log("Abrindo captcha…")
     }
+
+    private fun fixPaths(text: String): String {
+        val a = Regex("""([:\[,]\s*)"www/""").replace(text) { m -> m.groupValues[1] + "\"/www/" }
+        return Regex(""""(js|css|bg|slice|gct_path|static_path)"\s*:\s*"(?![/h])""")
+            .replace(a) { m -> "\"${m.groupValues[1]}\":\"/" }
+    }
+
+    private fun mimeOf(url: String): String = when {
+        url.contains(".js") -> "application/javascript"
+        url.contains(".css") -> "text/css"
+        url.contains(".png") -> "image/png"
+        url.contains(".jpg") || url.contains(".jpeg") -> "image/jpeg"
+        url.contains(".webp") -> "image/webp"
+        else -> "application/octet-stream"
+    }
+
+    private fun httpGetBytes(url: String, userAgent: String): ByteArray {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15_000
+            c.readTimeout = 15_000
+            c.setRequestProperty("User-Agent", userAgent)
+            c.setRequestProperty("Referer", "https://${GeelyConfig.CAPTCHA_HOST}/")
+            val code = c.responseCode
+            if (code != 200) throw GeelyException("HTTP $code")
+            return c.inputStream.use { it.readBytes() }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun httpGet(url: String, userAgent: String): String = String(httpGetBytes(url, userAgent), Charsets.UTF_8)
 
     private fun captchaHtml(): String = """
         <!DOCTYPE html><html><head>
