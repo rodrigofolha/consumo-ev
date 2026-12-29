@@ -77,14 +77,13 @@ object AutoTrips {
         return s
     }
 
-    /** Linhas do resumo, da mais nova para a mais velha. */
-    fun list(ctx: Context): List<Map<String, String>> {
+    /** Tira do resumo uma viagem apagada. */
+    fun forget(ctx: Context, file: String) {
         val f = summaryFile(ctx)
-        if (!f.exists()) return emptyList()
-        val lines = f.readLines().filter { it.isNotBlank() }
-        if (lines.size < 2) return emptyList()
-        val h = lines[0].split(",")
-        return lines.drop(1).map { l -> h.zip(l.split(",")).toMap() }.reversed()
+        if (!f.exists()) return
+        val lines = f.readLines()
+        val kept = lines.filter { file !in it.split(",") }
+        if (kept.size != lines.size) f.writeText(kept.joinToString("\n", postfix = "\n"))
     }
 }
 

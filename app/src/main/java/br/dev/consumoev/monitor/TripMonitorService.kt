@@ -22,6 +22,7 @@ import br.dev.consumoev.LiveState
 import br.dev.consumoev.MainActivity
 import br.dev.consumoev.Prefs
 import br.dev.consumoev.R
+import br.dev.consumoev.UiBridge
 import br.dev.consumoev.fmt
 import br.dev.consumoev.geely.GeelyClient
 import java.util.concurrent.Executors
@@ -39,6 +40,7 @@ class TripMonitorService : Service() {
         private const val ACTION_TICK = "br.dev.consumoev.MONITOR_TICK"
         private const val CHANNEL = "monitor"
         private const val CHANNEL_TRIPS = "trajetos"
+        private const val CHANNEL_CHARGES = "recargas"
         private const val NOTIF_ID = 43
         private const val PARKED_MS = 10 * 60_000L
         private const val DRIVING_MS = 60_000L
@@ -73,8 +75,9 @@ class TripMonitorService : Service() {
         tickLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "consumoev:leitura").apply { setReferenceCounted(false) }
         driveLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "consumoev:trajeto").apply { setReferenceCounted(false) }
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Monitor automático", NotificationManager.IMPORTANCE_LOW))
-        nm.createNotificationChannel(NotificationChannel(CHANNEL_TRIPS, "Trajetos registrados", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Registro automático", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_TRIPS, "Viagens registradas", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_CHARGES, "Valor das recargas", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -85,7 +88,7 @@ class TripMonitorService : Service() {
         try {
             ServiceCompat.startForeground(this, NOTIF_ID, notification(statusLine()), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } catch (e: Exception) {
-            LiveState.update { it.copy(monitorStatus = "não pôde iniciar: ${e.message}") }
+            UiBridge.log("O registro automático não pôde iniciar: ${e.message}")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -105,7 +108,6 @@ class TripMonitorService : Service() {
         cancelAlarm()
         handler.removeCallbacks(tickRunnable)
         releaseLocks()
-        LiveState.update { it.copy(monitorStatus = "desligado") }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -144,7 +146,7 @@ class TripMonitorService : Service() {
             try {
                 driving = doTick()
             } catch (e: Exception) {
-                LiveState.update { it.copy(monitorStatus = "erro: ${e.message ?: e.javaClass.simpleName}") }
+                UiBridge.log("Registro automático: ${e.message ?: e.javaClass.simpleName}")
             } finally {
                 scheduleNext(driving)
                 updateNotification()
@@ -158,30 +160,23 @@ class TripMonitorService : Service() {
     private fun doTick(): Boolean {
         val client = GeelyClient.get(this)
         val st0 = loadState()
-        if (!client.store.ready) {
-            LiveState.update { it.copy(monitorStatus = "conta Geely não conectada") }
-            return st0.driving
-        }
+        if (!client.store.ready) return st0.driving
         val now = System.currentTimeMillis()
         val c = try {
             client.status()
         } catch (e: Exception) {
             errors++
             val msg = e.message ?: e.javaClass.simpleName
-            LiveState.update { it.copy(monitorStatus = "erro na leitura ($errors): $msg", cloudReadMs = now, cloudStatus = "erro: $msg") }
-            if (errors == 6) notifyTrip("Consumo EV: não consigo ler a nuvem", "$msg. Abra o app e confira a conta Geely.")
+            LiveState.cloudFailed(msg)
+            UiBridge.log("Leitura falhou ($errors): $msg")
+            if (errors == 6) notifyUser(CHANNEL_TRIPS, "O registro de viagens parou", "Não consigo ler o carro. Abra o app e confira a conta Geely.")
             return st0.driving
         }
         errors = 0
         val s = Sample(now, c.updateTimeMs, c.socPct, c.rangeKm, c.odometerKm, c.lat, c.lon, c.altitudeM,
-            c.engineOn, c.speedKmh, c.trip1Km, c.trip2Km, c.avgConsumption, c.tripConsumption)
-        LiveState.update {
-            it.copy(
-                cloudSocPct = c.socPct?.toFloat(), cloudRangeKm = c.rangeKm?.toFloat(), cloudOdometerKm = c.odometerKm,
-                cloudUpdateMs = c.updateTimeMs, cloudLat = c.lat, cloudLon = c.lon, cloudAltitudeM = c.altitudeM,
-                cloudReadMs = now, cloudStatus = "ok",
-            )
-        }
+            c.engineOn, c.speedKmh, c.trip1Km, c.trip2Km, c.avgConsumption, c.tripConsumption, c.charging, c.plugged)
+        LiveState.cloudOk(c, now)
+        checkCharge(s)
 
         val (st, events) = TripDetector.step(st0, s)
         val p = prefs(this)
@@ -198,27 +193,39 @@ class TripMonitorService : Service() {
                         val sum = AutoTrips.finish(this, file, e.end, Prefs.capacity(this))
                         p.edit().remove("tripFile").apply()
                         if (sum != null) {
-                            val text = "${sum.km.fmt(1, " km")} · ${sum.socStart.fmt(0, "%")} → ${sum.socEnd.fmt(0, "%")} · " +
-                                "${sum.kwhPer100.fmt(1, " kWh/100 km")}"
-                            LiveState.update { it.copy(monitorLastTrip = text) }
-                            notifyTrip("Trajeto registrado", text)
+                            val use = sum.kwhPer100?.let { ", ${it.fmt(1, " kWh/100 km")}" } ?: ""
+                            notifyUser(CHANNEL_TRIPS, "Viagem de ${sum.km.fmt(1, " km")} registrada",
+                                "Bateria de ${sum.socStart.fmt(0)} para ${sum.socEnd.fmt(0, "%")}$use")
                         }
                     }
                 }
             }
         }
         saveState(st)
-        val ageMin = c.updateTimeMs?.let { (now - it) / 60000 }
-        LiveState.update {
-            val car = when (c.engineOn) { true -> "carro ligado"; false -> "carro desligado"; null -> "carro" }
-            it.copy(
-                monitorStatus = if (st.driving) {
-                    if ((ageMin ?: 0) >= 5) "em trajeto · sem sinal do carro há $ageMin min ($car)"
-                    else "em trajeto · dado do carro de ${ageMin ?: "?"} min"
-                } else "estacionado · próxima leitura em 10 min",
-            )
-        }
         return st.driving
+    }
+
+    /** Recarga: bateria subindo com o carro parado. No fim, registra e pergunta o valor. */
+    private fun checkCharge(s: Sample) {
+        val p = prefs(this)
+        val before = ChargeState(
+            prev = SampleJson.read(p.getString("chargePrev", null)),
+            start = SampleJson.read(p.getString("chargeStart", null)),
+            top = SampleJson.read(p.getString("chargeTop", null)),
+            lastRiseMs = p.getLong("chargeRiseMs", 0L),
+        )
+        val (after, done) = ChargeDetector.step(before, s)
+        p.edit()
+            .putString("chargePrev", SampleJson.write(after.prev))
+            .putString("chargeStart", SampleJson.write(after.start))
+            .putString("chargeTop", SampleJson.write(after.top))
+            .putLong("chargeRiseMs", after.lastRiseMs)
+            .apply()
+        if (done == null) return
+        val id = Charges.save(this, Charges.fromDetection(done))
+        val kwh = ((done.end.soc ?: 0.0) - (done.start.soc ?: 0.0)) / 100.0 * Prefs.capacity(this)
+        notifyUser(CHANNEL_CHARGES, "Quanto custou esta recarga?",
+            "De ${done.start.soc.fmt(0)} para ${done.end.soc.fmt(0, "%")}, cerca de ${kwh.fmt(1, " kWh")}. Toque para informar o valor.", id)
     }
 
     // ---------- agendamento ----------
@@ -256,15 +263,23 @@ class TripMonitorService : Service() {
     // ---------- notificações ----------
 
     private fun statusLine(): String {
-        val s = LiveState.snapshot
-        return "${s.monitorStatus} · bateria ${s.cloudSocPct.fmt(0, "%")}"
+        val soc = LiveState.snapshot.cloudSocPct
+        val p = prefs(this)
+        val what = when {
+            !GeelyClient.get(this).store.ready -> return "Conecte a conta Geely para registrar as viagens"
+            LiveState.snapshot.cloudErrors >= 3 -> return "Sem conseguir ler o carro. Tentando de novo."
+            p.getBoolean("driving", false) -> "Em viagem"
+            p.getString("chargeStart", null) != null -> "Carregando"
+            else -> "Carro parado"
+        }
+        return if (soc == null) what else "$what, bateria em ${soc.fmt(0, "%")}"
     }
 
     private fun notification(text: String): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notif)
-            .setContentTitle("Monitor de trajetos")
+            .setContentTitle("Registro automático")
             .setContentText(text)
             .setOngoing(true)
             .setContentIntent(open)
@@ -275,15 +290,20 @@ class TripMonitorService : Service() {
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification(statusLine()))
     }
 
-    private fun notifyTrip(title: String, text: String) {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(this, CHANNEL_TRIPS)
+    private fun notifyUser(channel: String, title: String, text: String, chargeId: String? = null) {
+        val id = (System.currentTimeMillis() % 100000).toInt() + 100
+        val target = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (chargeId != null) target.putExtra(MainActivity.EXTRA_CHARGE, chargeId)
+        val open = PendingIntent.getActivity(this, if (chargeId != null) id else 0, target,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_notif)
             .setContentTitle(title)
             .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()
-        getSystemService(NotificationManager::class.java).notify((System.currentTimeMillis() % 100000).toInt() + 100, n)
+        getSystemService(NotificationManager::class.java).notify(id, n)
     }
 }

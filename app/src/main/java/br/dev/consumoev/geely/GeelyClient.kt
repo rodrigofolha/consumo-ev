@@ -29,6 +29,8 @@ data class CloudStatus(
     val trip2Km: Double? = null,
     val avgConsumption: Double? = null,
     val tripConsumption: Double? = null,
+    val charging: Boolean? = null,
+    val plugged: Boolean? = null,
 )
 
 /**
@@ -334,7 +336,25 @@ class GeelyClient private constructor(ctx: Context) {
             trip2Km = num(run, "tripMeter2"),
             avgConsumption = num(ev, "averPowerConsumption"),
             tripConsumption = num(ev, "averTraPowerConsumption"),
+            charging = charging(ev),
+            plugged = GeelyConfig.text(ev, "statusOfChargerConnection")?.let { it != "0" },
         )
+    }
+
+    /**
+     * Carregando? No AC o carro diz com o código 3 (em alguns modelos 3 é só "cabo ligado", e
+     * isCharging / minutos restantes desempatam). No DC o sinal é o contator fechado com a
+     * corrente entrando na bateria.
+     */
+    private fun charging(ev: JSONObject?): Boolean? {
+        val code = GeelyConfig.text(ev, "statusOfChargerConnection") ?: return null
+        if (code == "3") {
+            val minutes = num(ev, "timeToFullyCharged")
+            if (minutes != null && minutes > 0 && minutes < 2047) return true
+            return GeelyConfig.text(ev, "isCharging")?.lowercase() != "false"
+        }
+        val dcCurrent = num(ev, "dcChargeIAct")
+        return GeelyConfig.text(ev, "dcDcConnectStatus") == "3" && dcCurrent != null && dcCurrent < -0.5
     }
 
     private fun num(o: JSONObject?, key: String): Double? = o?.opt(key)?.toString()?.toDoubleOrNull()

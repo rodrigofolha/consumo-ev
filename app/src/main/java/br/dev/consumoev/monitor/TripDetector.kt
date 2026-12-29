@@ -18,6 +18,9 @@ data class Sample(
     val trip2Km: Double? = null,
     val avgConsumption: Double? = null,
     val tripConsumption: Double? = null,
+    /** O carro diz que está carregando / com o cabo ligado (null = não informou). */
+    val charging: Boolean? = null,
+    val plugged: Boolean? = null,
 )
 
 /** Estado do detector (persistido entre leituras). */
@@ -127,6 +130,22 @@ data class AutoTripSummary(
 )
 
 object TripMath {
+    /** Quanto a bateria subiu (em pontos de %) com o carro parado durante a viagem. */
+    fun rechargedPct(samples: List<Sample>): Double {
+        var total = 0.0
+        var i = 1 // a subida entre o carro parado e a primeira leitura já entra no % de saída
+        while (i < samples.size) {
+            var j = i
+            val odo = samples[i].odoKm
+            while (j + 1 < samples.size && odo != null && (samples[j + 1].odoKm ?: odo) - odo <= 0.3) j++
+            val a = samples[i].soc
+            val b = samples.subList(i, j + 1).mapNotNull { it.soc }.maxOrNull()
+            if (a != null && b != null && b - a >= 2.0) total += b - a
+            i = j + 1
+        }
+        return total
+    }
+
     /**
      * [start] = última leitura parada antes de sair; [moving] = leituras durante o trajeto
      * (inclui a chegada e, às vezes, leituras já parado depois dela).
@@ -142,7 +161,9 @@ object TripMath {
         val socStart = listOfNotNull(start.soc, first.soc).maxOrNull()
         val socEnd = end.soc
         val km = ((end.odoKm ?: 0.0) - (start.odoKm ?: 0.0)).coerceAtLeast(0.0)
-        val kwh = if (socStart != null && socEnd != null) (socStart - socEnd) / 100.0 * capacityKwh else null
+        // Recarga rápida no meio da viagem: devolve ao gasto o que entrou pelo cabo.
+        val recharged = rechargedPct(listOf(start) + moving.takeWhile { it !== end } + end)
+        val kwh = if (socStart != null && socEnd != null) (socStart - socEnd + recharged) / 100.0 * capacityKwh else null
         val per100 = if (kwh != null && km >= 1.0) kwh / km * 100.0 else null
 
         val t0 = first.updateMs ?: first.readMs

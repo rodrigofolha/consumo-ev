@@ -1,5 +1,7 @@
 package br.dev.consumoev
 
+import br.dev.consumoev.geely.CloudStatus
+
 /**
  * Estado ao vivo compartilhado entre o serviço de gravação (GPS),
  * a tela do celular e a tela do Android Auto.
@@ -47,10 +49,11 @@ data class Snapshot(
     val cloudAltitudeM: Double? = null,
     val cloudReadMs: Long? = null,
     val cloudStatus: String = "—",
+    /** Leituras seguidas que falharam. */
+    val cloudErrors: Int = 0,
+    val cloudEngineOn: Boolean? = null,
+    val cloudCharging: Boolean? = null,
 
-    // Monitor automático
-    val monitorStatus: String = "desligado",
-    val monitorLastTrip: String? = null,
 ) {
     /** Melhor leitura de bateria: a do carro (Android Auto), senão a da nuvem, senão a digitada. */
     val bestBatteryPct: Float?
@@ -65,5 +68,26 @@ object LiveState {
     @Synchronized
     fun update(transform: (Snapshot) -> Snapshot) {
         snapshot = transform(snapshot)
+    }
+
+    fun cloudOk(c: CloudStatus, now: Long = System.currentTimeMillis()) = update {
+        it.copy(
+            cloudSocPct = c.socPct?.toFloat(), cloudRangeKm = c.rangeKm?.toFloat(), cloudOdometerKm = c.odometerKm,
+            cloudUpdateMs = c.updateTimeMs, cloudLat = c.lat, cloudLon = c.lon, cloudAltitudeM = c.altitudeM,
+            cloudReadMs = now, cloudStatus = "ok", cloudErrors = 0,
+            cloudEngineOn = c.engineOn, cloudCharging = c.charging,
+        )
+    }
+
+    fun cloudFailed(why: String) = update {
+        it.copy(cloudReadMs = System.currentTimeMillis(), cloudStatus = "erro: $why", cloudErrors = it.cloudErrors + 1)
+    }
+
+    fun cloudCleared() = update {
+        it.copy(
+            cloudSocPct = null, cloudRangeKm = null, cloudOdometerKm = null, cloudUpdateMs = null, cloudLat = null,
+            cloudLon = null, cloudAltitudeM = null, cloudReadMs = null, cloudStatus = "—", cloudErrors = 0,
+            cloudEngineOn = null, cloudCharging = null,
+        )
     }
 }
