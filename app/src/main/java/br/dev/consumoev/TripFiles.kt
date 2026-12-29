@@ -21,7 +21,7 @@ object TripFiles {
     }
 
     fun list(ctx: Context): List<File> =
-        dir(ctx).listFiles(FileFilter { it.name.endsWith(".csv") })
+        dir(ctx).listFiles(FileFilter { it.name.startsWith("viagem_") && it.name.endsWith(".csv") })
             ?.sortedByDescending { it.name }
             ?: emptyList()
 }

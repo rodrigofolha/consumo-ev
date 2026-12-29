@@ -2,14 +2,18 @@ package br.dev.consumoev
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlarmManager
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
 import android.text.InputType
 import android.widget.Button
 import android.widget.EditText
@@ -21,6 +25,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import br.dev.consumoev.geely.GeelyClient
 import br.dev.consumoev.geely.GeelyLoginActivity
+import br.dev.consumoev.monitor.AutoTrips
+import br.dev.consumoev.monitor.TripMonitorService
+import java.text.SimpleDateFormat
+import java.util.Locale
 import java.io.File
 
 class MainActivity : Activity() {
@@ -31,11 +39,16 @@ class MainActivity : Activity() {
     private lateinit var liveText: TextView
     private lateinit var carText: TextView
     private lateinit var cloudText: TextView
+    private lateinit var monitorText: TextView
+    private lateinit var monitorButton: Button
+    private lateinit var backgroundButton: Button
+    private lateinit var autoBox: LinearLayout
     private lateinit var cloudButton: Button
     private lateinit var pctInput: EditText
     private lateinit var capInput: EditText
     private lateinit var tripsBox: LinearLayout
     private var lastRecording = false
+    private var lastTripShown: String? = null
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -56,6 +69,22 @@ class MainActivity : Activity() {
         statusText.textSize = 16f
         root.addView(statusText)
 
+        root.addView(header("Monitor automático de trajetos"))
+        monitorText = mono()
+        root.addView(monitorText)
+        monitorButton = Button(this)
+        monitorButton.setOnClickListener { toggleMonitor() }
+        root.addView(monitorButton)
+        backgroundButton = Button(this)
+        backgroundButton.text = "Liberar funcionamento em segundo plano"
+        backgroundButton.setOnClickListener { requestBackground() }
+        root.addView(backgroundButton)
+        root.addView(header("Trajetos registrados"))
+        autoBox = LinearLayout(this)
+        autoBox.orientation = LinearLayout.VERTICAL
+        root.addView(autoBox)
+
+        root.addView(header("Gravação manual (GPS do celular)"))
         startButton = Button(this)
         startButton.setOnClickListener { toggleRecording() }
         root.addView(startButton)
@@ -102,7 +131,10 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // Se o monitor deveria estar ligado mas o sistema o encerrou, religa.
+        if (TripMonitorService.isEnabled(this)) TripMonitorService.start(this)
         refreshTrips()
+        refreshAutoTrips()
         handler.post(ticker)
     }
 
@@ -125,6 +157,85 @@ class MainActivity : Activity() {
             TripRecorderService.start(this)
         }
         handler.postDelayed({ render() }, 300L)
+    }
+
+    private fun toggleMonitor() {
+        if (TripMonitorService.isEnabled(this)) {
+            TripMonitorService.stop(this)
+            toast("Monitor desligado")
+        } else {
+            if (!GeelyClient.get(this).store.ready) {
+                toast("Conecte a conta Geely primeiro")
+                startActivity(Intent(this, GeelyLoginActivity::class.java))
+                return
+            }
+            TripMonitorService.start(this)
+            toast("Monitor ligado")
+            if (!ignoringBatteryLimits()) requestBackground()
+        }
+        handler.postDelayed({ render() }, 500L)
+    }
+
+    private fun ignoringBatteryLimits(): Boolean =
+        getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+
+    private fun exactAlarmsAllowed(): Boolean =
+        Build.VERSION.SDK_INT < 31 || getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+
+    @android.annotation.SuppressLint("BatteryLife")
+    private fun requestBackground() {
+        try {
+            if (!ignoringBatteryLimits()) {
+                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+            } else if (!exactAlarmsAllowed()) {
+                startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
+            } else {
+                toast("Já está liberado")
+            }
+        } catch (e: Exception) {
+            toast("Abra as configurações de bateria do Android e libere o Consumo EV")
+        }
+    }
+
+    private fun refreshAutoTrips() {
+        autoBox.removeAllViews()
+        val rows = AutoTrips.list(this)
+        if (rows.isEmpty()) {
+            val empty = TextView(this)
+            empty.text = "Nenhum trajeto ainda. Com o monitor ligado, eles aparecem aqui sozinhos."
+            autoBox.addView(empty)
+            return
+        }
+        val inFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US)
+        val day = SimpleDateFormat("dd/MM HH:mm", Locale.US)
+        val hour = SimpleDateFormat("HH:mm", Locale.US)
+        fun d(r: Map<String, String>, k: String) = r[k]?.toDoubleOrNull()
+        for (r in rows.take(40)) {
+            val t0 = r["inicio"]?.let { runCatching { inFmt.parse(it) }.getOrNull() }
+            val t1 = r["fim"]?.let { runCatching { inFmt.parse(it) }.getOrNull() }
+            val info = TextView(this)
+            info.text = buildString {
+                append(if (t0 != null) day.format(t0) else "?")
+                append(" → ")
+                append(if (t1 != null) hour.format(t1) else "?")
+                append(" · ${d(r, "km").fmt(1, " km")} · ${d(r, "vel_media_kmh").fmt(0, " km/h")}\n")
+                append("Bateria ${d(r, "soc_inicio_pct").fmt(0, "%")} → ${d(r, "soc_fim_pct").fmt(0, "%")}")
+                append(" · ${d(r, "kwh").fmt(2, " kWh")} · ${d(r, "kwh_100km").fmt(1, " kWh/100 km")}")
+            }
+            info.setPadding(0, dp(10), 0, dp(2))
+            autoBox.addView(info)
+            val file = r["arquivo"]
+            if (!file.isNullOrBlank()) {
+                val b = Button(this)
+                b.text = "Enviar detalhes"
+                b.setOnClickListener { share(java.io.File(TripFiles.dir(this), file)) }
+                autoBox.addView(b)
+            }
+        }
+        val all = Button(this)
+        all.text = "Enviar resumo de todos (trajetos.csv)"
+        all.setOnClickListener { share(AutoTrips.summaryFile(this)) }
+        autoBox.addView(all)
     }
 
     private fun registerManualPct() {
@@ -216,6 +327,22 @@ class MainActivity : Activity() {
             appendLine("Velocidade   ${s.carSpeedKmh.fmt(0, " km/h")} (${s.carSpeedStatus})")
             append("Odômetro     ${s.carOdometerKm.fmt(1, " km")} (${s.carOdometerStatus})")
             s.carMessage?.let { append("\n$it") }
+        }
+
+        val monitorOn = TripMonitorService.isEnabled(this)
+        monitorButton.text = if (monitorOn) "Desligar monitor" else "Ligar monitor"
+        val bgOk = ignoringBatteryLimits() && exactAlarmsAllowed()
+        backgroundButton.visibility = if (bgOk) android.view.View.GONE else android.view.View.VISIBLE
+        monitorText.text = buildString {
+            appendLine("Estado       ${if (monitorOn) s.monitorStatus else "desligado"}")
+            appendLine("Bateria      ${s.cloudSocPct.fmt(0, "%")} · odômetro ${s.cloudOdometerKm.fmt(1, " km")}")
+            appendLine("Último       ${s.monitorLastTrip ?: "—"}")
+            append("2º plano     bateria ${if (ignoringBatteryLimits()) "liberada" else "RESTRITA"}")
+            append(" · alarmes ${if (exactAlarmsAllowed()) "exatos" else "aproximados"}")
+        }
+        if (monitorOn && s.monitorLastTrip != lastTripShown) {
+            lastTripShown = s.monitorLastTrip
+            refreshAutoTrips()
         }
 
         val geely = GeelyClient.get(this).store

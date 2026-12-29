@@ -92,6 +92,25 @@ Cuidados:
 - O certificado do app dá acesso ao carro pela nuvem. Ele fica só na área privada do app, sem backup.
 - O "Registro" da tela da conta mostra cada passo. Se algo falhar, mande um print dele.
 
+## Monitor automático de trajetos (recomendado)
+
+Com a conta Geely conectada, toque em **Ligar monitor**. A partir daí o app registra sozinho
+cada trajeto do carro, **sem precisar do celular no carro** e sem tocar em nada:
+
+- Com o carro parado, consulta a nuvem a cada 10 min. Andando, a cada 1 min
+  (o EX2 manda dados a cada ~2 min enquanto anda).
+- O trajeto começa quando o odômetro sobe e termina depois de 15 min sem o carro mandar dados (desligado).
+- Cada trajeto vira uma linha em **trajetos.csv** (km, % inicial e final, kWh, kWh/100 km, velocidade média,
+  subida e descida) e um arquivo de detalhes com cada leitura (posição, altitude, bateria, autonomia).
+- Uma notificação avisa quando um trajeto é registrado.
+
+Para o Android não "adormecer" o monitor, toque em **Liberar funcionamento em segundo plano**.
+Em celulares Samsung, também vale: Configurações → Bateria → Limites de uso em segundo plano →
+**Apps que nunca entram em suspensão** → adicionar o Consumo EV.
+
+Limitação: o % da bateria vem em números inteiros (1% ≈ 0,4 kWh). Trajetos curtos têm margem grande;
+somando vários trajetos, a média fica precisa.
+
 ## Ajuste importante: capacidade da bateria
 
 O cálculo de kWh usa **% gasto × capacidade útil**. O valor padrão é **39,4 kWh**.

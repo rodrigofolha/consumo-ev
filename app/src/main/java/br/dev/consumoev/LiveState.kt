@@ -47,6 +47,10 @@ data class Snapshot(
     val cloudAltitudeM: Double? = null,
     val cloudReadMs: Long? = null,
     val cloudStatus: String = "—",
+
+    // Monitor automático
+    val monitorStatus: String = "desligado",
+    val monitorLastTrip: String? = null,
 ) {
     /** Melhor leitura de bateria: a do carro (Android Auto), senão a da nuvem, senão a digitada. */
     val bestBatteryPct: Float?
