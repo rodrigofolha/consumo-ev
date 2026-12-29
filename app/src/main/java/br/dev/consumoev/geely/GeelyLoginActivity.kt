@@ -8,9 +8,14 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -105,13 +110,29 @@ class GeelyLoginActivity : Activity() {
         val web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
-        web.webChromeClient = WebChromeClient()
+        web.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(520), 0f)
+        web.webViewClient = object : WebViewClient() {
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                log("Rede: ${error?.description} em ${request?.url?.host}${request?.url?.path}")
+            }
+
+            override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {
+                log("HTTP ${errorResponse?.statusCode} em ${request?.url?.host}${request?.url?.path}")
+            }
+        }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                consoleMessage?.let { log("console: ${it.message()}") }
+                return true
+            }
+        }
         web.addJavascriptInterface(CaptchaBridge(email), "Android")
         web.loadDataWithBaseURL("https://${GeelyConfig.CAPTCHA_HOST}/", captchaHtml(), "text/html", "utf-8", null)
         captchaDialog = AlertDialog.Builder(this)
             .setTitle("Resolva o captcha")
             .setView(web)
-            .setNegativeButton("Cancelar", null)
+            .setCancelable(false)
+            .setNegativeButton("Fechar", null)
             .show()
         log("Abrindo captcha…")
     }
@@ -119,15 +140,40 @@ class GeelyLoginActivity : Activity() {
     private fun captchaHtml(): String = """
         <!DOCTYPE html><html><head>
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>body{font-family:sans-serif;padding:16px;min-height:420px}</style>
-        <script src="https://static.geetest.com/v4/gt4.js"></script>
+        <style>body{font-family:sans-serif;padding:12px;min-height:480px}
+        #diag{font-family:monospace;font-size:11px;color:#555;margin-top:12px;word-break:break-all}</style>
         </head><body>
         <p id="msg">Carregando captcha…</p>
+        <div id="diag"></div>
         <script>
-        function say(t){document.getElementById('msg').innerText=t;}
-        if (typeof initGeetest4 !== 'function') {
-          Android.onError('Não foi possível carregar o captcha (gt4.js)');
-        } else {
+        var t0 = Date.now(), ready = false;
+        function say(t){ document.getElementById('msg').innerText = t; }
+        function diag(t){
+          var line = '[' + ((Date.now() - t0) / 1000).toFixed(1) + 's] ' + t;
+          var d = document.createElement('div'); d.innerText = line;
+          document.getElementById('diag').appendChild(d);
+          try { Android.diag(line); } catch (e) {}
+        }
+        window.onerror = function (m, src, line) { diag('erro JS: ' + m + ' @' + String(src || '').split('?')[0] + ':' + line); };
+        function uuid(){ return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c){ var r = Math.random()*16|0; return (c=='x'?r:(r&3|8)).toString(16); }); }
+
+        // 1) teste direto: o servidor de captcha da Geely responde?
+        window.__probe = function (d) {
+          var x = d && d.data ? {type: d.data.captcha_type, static: d.data.static_servers, js: d.data.js} : d;
+          diag('/load: ' + (d && d.status) + ' ' + JSON.stringify(x).slice(0, 220));
+        };
+        var p = document.createElement('script');
+        p.src = 'https://${GeelyConfig.CAPTCHA_HOST}/load?captcha_id=${GeelyConfig.CAPTCHA_ID}&challenge=' + uuid() +
+                '&client_type=web&lang=eng&callback=__probe';
+        p.onerror = function(){ diag('/load: falha de rede'); };
+        document.head.appendChild(p);
+
+        // 2) carrega o captcha de verdade
+        var g = document.createElement('script');
+        g.src = 'https://static.geetest.com/v4/gt4.js';
+        g.onerror = function(){ diag('gt4.js: falha de rede'); say('Não foi possível carregar o captcha.'); };
+        g.onload = function () {
+          diag('gt4.js carregado');
           initGeetest4({
             captchaId: '${GeelyConfig.CAPTCHA_ID}',
             product: 'bind',
@@ -135,12 +181,15 @@ class GeelyLoginActivity : Activity() {
             protocol: 'https://',
             apiServers: ['${GeelyConfig.CAPTCHA_HOST}']
           }, function (c) {
-            c.onReady(function(){ say('Resolva o desafio.'); c.showCaptcha(); })
+            diag('init ok');
+            c.onReady(function(){ ready = true; diag('pronto'); say('Resolva o desafio.'); c.showCaptcha(); })
              .onSuccess(function(){ Android.onResult(JSON.stringify(c.getValidate())); })
-             .onError(function(e){ Android.onError(JSON.stringify(e)); })
-             .onClose(function(){ say('Captcha fechado. Toque em Cancelar e tente de novo.'); });
+             .onError(function(e){ diag('erro do captcha: ' + JSON.stringify(e)); say('O captcha deu erro (veja abaixo).'); })
+             .onClose(function(){ say('Captcha fechado. Toque em Fechar e tente de novo.'); });
           });
-        }
+        };
+        document.head.appendChild(g);
+        setTimeout(function(){ if (!ready) { diag('sem resposta do captcha em 20 s'); say('O captcha não carregou. Mande um print desta tela.'); } }, 20000);
         </script></body></html>
     """.trimIndent()
 
@@ -157,8 +206,8 @@ class GeelyLoginActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun onError(json: String) {
-            ui.post { log("Erro no captcha: $json") }
+        fun diag(line: String) {
+            log("captcha $line")
         }
     }
 
