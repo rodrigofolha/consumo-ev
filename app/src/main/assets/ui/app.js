@@ -754,6 +754,7 @@ function telaAjustes() {
     ${aj('conta', 'Conta Geely', est.conta.pronta ? `Carro com chassi final ${esc(est.conta.final)}` : 'Necessária para o registro automático', est.conta.pronta ? 'Conectada' : 'Conectar')}
     <button class="ajuste" data-a="monitor" role="switch" aria-checked="${m}"><span><b>Registro automático</b><p>Anota viagens e recargas sozinho</p></span><span class="sw"></span></button>
     ${aj('segundoplano', 'Funcionar em segundo plano', p.bateria && p.alarmes ? 'Liberado no Android' : 'O Android pode pausar o registro', p.bateria && p.alarmes ? undefined : 'Liberar')}
+    ${aj('notificacoes', 'Notificações', 'Escolher quais aparecem')}
     ${aj('ajuste', 'Capacidade da bateria', 'Usada para converter % em kWh', nf(cap(), 1) + ' kWh', 'data-c="capacidade"')}
     ${aj('ajuste', 'Tarifa de casa', 'Para calcular recargas em casa', prefs.tarifa ? reais(prefs.tarifa) + '/kWh' : 'Informar', 'data-c="tarifa"')}
     ${aj('unidade', 'Unidade de consumo', '', unid())}
@@ -862,7 +863,7 @@ const A = {
   abrir: b => { if (marcando) return A.item(b); const i = b.dataset.id; abertos.has(i) ? abertos.delete(i) : abertos.add(i); pintar(); },
   atualizar: () => { lendo = true; N.lerCarro(); vivo(true); },
   monitor: () => { if (!est.conta.pronta) return A.conectar(); N.monitor(!est.monitor.ligado); setTimeout(() => { sincronizar(true); avisar(est.monitor.ligado ? 'Registro automático ligado' : 'Registro automático desligado'); }, 350); },
-  segundoplano: () => N.segundoPlano(),
+  segundoplano: () => N.segundoPlano(), notificacoes: () => N.notificacoes(),
   gravar: () => { N.gravar_gps(!est.gravacao.ativa); setTimeout(() => sincronizar(true), 500); },
   anotar: () => abrirFolha(`<h2>Bateria no painel</h2><label class="campo"><span>Quanto o painel mostra agora?</span><div class="entrada grande"><input id="m-v" inputmode="numeric"><i>%</i></div></label><div class="fim"><button class="bt forte largo" data-a="salvaranotacao">Anotar</button><button class="txt" data-a="fechar">Cancelar</button></div>`),
   salvaranotacao: () => { const v = lerNum($('#m-v').value); if (!(v >= 0 && v <= 100) || v === null) return avisar('Digite um número de 0 a 100'); N.anotarBateria(v); fecharFolha(); avisar('Bateria anotada'); },

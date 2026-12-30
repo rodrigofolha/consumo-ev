@@ -22,6 +22,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import br.dev.consumoev.geely.GeelyClient
+import br.dev.consumoev.monitor.TripMonitorService
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter
@@ -235,6 +236,8 @@ class TripRecorderService : Service() {
             LiveState.update { it.copy(cloudStatus = "conta Geely não conectada") }
             return
         }
+        // Com o percurso gravando, o registro automático também passa a ler no ritmo de viagem.
+        if (TripMonitorService.isEnabled(this)) runCatching { TripMonitorService.start(this) }
         cloudExec?.shutdownNow()
         val exec = Executors.newSingleThreadScheduledExecutor()
         cloudExec = exec
@@ -243,6 +246,12 @@ class TripRecorderService : Service() {
 
     private fun pollCloud(client: GeelyClient) {
         val now = System.currentTimeMillis()
+        val seen = LiveState.snapshot
+        if (TripMonitorService.isEnabled(this) && seen.cloudErrors == 0 && seen.cloudSocPct != null && now - (seen.cloudReadMs ?: 0L) < 150_000L) {
+            // O registro automático acabou de ler o carro: aproveita, em vez de perguntar outra vez.
+            LiveState.update { it.copy(startBatteryPct = it.startBatteryPct ?: it.carBatteryPct ?: it.cloudSocPct) }
+            return
+        }
         try {
             val c = client.status()
             LiveState.update {

@@ -8,6 +8,7 @@ import android.location.Geocoder
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.core.content.FileProvider
@@ -164,6 +165,16 @@ class UiBridge(private val act: MainActivity, private val web: WebView) {
     @JavascriptInterface
     fun segundoPlano() {
         ui.post { act.askBackground() }
+    }
+
+    /** Tela do Android onde cada tipo de notificação do app pode ser desligado. */
+    @JavascriptInterface
+    fun notificacoes() {
+        ui.post {
+            runCatching {
+                act.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, act.packageName))
+            }
+        }
     }
 
     @JavascriptInterface

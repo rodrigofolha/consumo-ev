@@ -46,6 +46,14 @@ recarga, a conta fica completa.
 No fim do diário, toque em **Agrupar viagens** e escolha o primeiro e o último trecho. Tudo entre eles vira uma viagem só.
 **Desagrupar**, dentro dela, desfaz sem apagar nada.
 
+## Bateria do celular e notificações
+
+- Com o carro parado há mais de 1 h, o app lê a nuvem a cada 30 min. Em viagem, lê uma vez por envio do carro (2 min) e vai
+  espaçando quando o carro fica em silêncio.
+- O sensor de movimento do celular e a conexão com o Android Auto adiantam a leitura, para pegar o começo da viagem. Não usa GPS.
+- A notificação fixa é silenciosa e só muda quando a situação do carro muda. Se você a dispensar, ela não volta a cada leitura.
+- Em Ajustes, **Notificações**, dá para desligar cada tipo. "Valor das recargas" é a que pergunta quanto custou.
+
 ## Estrada sem sinal
 
 O carro só manda dados quando tem sinal (a cada 2 min, andando). O total da viagem não muda, porque compara saída e
