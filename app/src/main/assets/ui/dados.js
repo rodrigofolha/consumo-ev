@@ -227,6 +227,52 @@ function margem(v, cap) {
   return { min: Math.max(0, v.gasto - 1) * k, max: (v.gasto + 1) * k };
 }
 
+/* ---------- custos: economia, mês ou fatura, outros gastos ---------- */
+
+const diasNoMes = (a, m) => new Date(a, m + 1, 0).getDate();
+const noDia = (a, m, dia) => { const d = new Date(a, m, 1); return new Date(d.getFullYear(), d.getMonth(), Math.min(dia, diasNoMes(d.getFullYear(), d.getMonth()))).getTime(); };
+
+/* Mês do calendário (dia 1) ou fatura, que recomeça no dia do fechamento. fim é o começo da seguinte. */
+function cicloDe(t, dia) {
+  const d = new Date(t), a = d.getFullYear(), m = d.getMonth(), n = t < noDia(a, m, dia) ? m - 1 : m;
+  return { ini: noDia(a, n, dia), fim: noDia(a, n + 1, dia) };
+}
+
+/* Um gasto que se repete vira um lançamento por mês, no mesmo dia. */
+function parcelas(g) {
+  const d = new Date(g.t), n = Math.max(1, g.meses || 1);
+  return Array.from({ length: n }, (_, i) => ({
+    tipo: 'gasto', gasto: g, valor: g.valor, n: i + 1, de: n,
+    t: i ? noDia(d.getFullYear(), d.getMonth() + i, d.getDate()) + 12 * HORA : g.t,
+  }));
+}
+
+function ciclos(viagens, recargas, gastos, dia, agora) {
+  const m = new Map(), limite = cicloDe(agora, dia).fim;
+  const em = t => {
+    const c = cicloDe(t, dia);
+    if (!m.has(c.ini)) m.set(c.ini, { ini: c.ini, fim: c.fim, atual: agora >= c.ini && agora < c.fim, viagens: [], recargas: [], gastos: [] });
+    return m.get(c.ini);
+  };
+  viagens.forEach(v => em(v.t1).viagens.push(v));
+  recargas.forEach(r => em(r.t1).recargas.push(r));
+  gastos.forEach(g => parcelas(g).forEach(p => { if (p.t < limite) em(p.t).gastos.push(p); }));
+  return [...m.values()].sort((a, b) => b.ini - a.ini).map(c => Object.assign(c, {
+    km: soma(c.viagens, v => v.km), kwh: soma(c.recargas, r => r.kwhMedido || r.kwh),
+    energia: soma(c.recargas, r => r.valor), semValor: c.recargas.filter(r => r.valor === null), outros: soma(c.gastos, g => g.valor),
+  }));
+}
+
+/* Compara a energia usada nas viagens com a gasolina que outro carro gastaria nos mesmos km. */
+function economia(viagens, desde, litro, kml) {
+  const vs = viagens.filter(v => v.t1 >= desde), sabe = vs.filter(v => v.custo !== null && v.custo !== undefined);
+  const km = soma(sabe, v => v.km), eletrico = soma(sabe, v => v.custo);
+  const gasolina = litro && kml ? km / kml * litro : null;
+  return { km, eletrico, gasolina, poupou: gasolina === null ? null : gasolina - eletrico, deFora: soma(vs, v => v.km) - km };
+}
+
+const gastosDaViagem = (gastos, v) => gastos.filter(g => g.naViagem && g.t >= v.t0 - 1000 && g.t <= v.t1 + 1000);
+
 /* ---------- grupos ---------- */
 
 const dentro = (g, it) => it.t0 >= g.de - 1000 && it.t1 <= g.ate + 1000;
@@ -346,6 +392,6 @@ function distanciaM(a, b) {
   return Math.sqrt(x * x + y * y) * 6371000;
 }
 
-raiz.Dados = { MIN, HORA, lerTrajeto, lerGravacao, montarViagem, juntar, montarRecarga, calcularEnergia, margem, montarDiario, sugerirGrupo,
+raiz.Dados = { MIN, HORA, cicloDe, parcelas, ciclos, economia, gastosDaViagem, lerTrajeto, lerGravacao, montarViagem, juntar, montarRecarga, calcularEnergia, margem, montarDiario, sugerirGrupo,
   recargaFaltando, ritmo, consumoPorFaixa, partes, interpolar, distanciaM, soma, dentro };
 })(typeof window !== 'undefined' ? window : globalThis);

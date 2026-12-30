@@ -8,7 +8,7 @@ const tela = $('#tela'), abas = $('#abas'), folha = $('#folha');
 /* ---------- formatação ---------- */
 const nfs = {};
 const nf = (v, d = 0) => (nfs[d] = nfs[d] || new Intl.NumberFormat('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })).format(v);
-const reais = v => 'R$ ' + nf(v, 2);
+const reais = v => 'R$\u00a0' + nf(v, 2);
 const km = v => nf(v, v < 100 ? 1 : 0) + ' km';
 const pct = v => v === null || v === undefined ? '?' : nf(v) + '%';
 const hh = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -38,6 +38,8 @@ const haQuanto = t => { const m = Math.round((Date.now() - t) / D.MIN); return m
 /* ---------- ícones ---------- */
 const ic = (p, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${p}</svg>`;
 const I = {
+  carro: ic('<path d="M5 11.5 7 6.6A2 2 0 0 1 8.9 5.3h6.2a2 2 0 0 1 1.9 1.3l2 4.9M4 11.5h16v6H4zM6.5 17.5v2M17.5 17.5v2M7.5 14.5h.01M16.5 14.5h.01"/>'),
+  custos: ic('<circle cx="12" cy="12" r="9"/><path d="M14.9 9.3c-.5-1-1.6-1.5-2.9-1.5-1.6 0-2.9.8-2.9 2.1 0 2.9 5.9 1.4 5.9 4.3 0 1.3-1.3 2.1-3 2.1-1.4 0-2.6-.6-3.1-1.7M12 6v1.8M12 16.3V18"/>'),
   diario: ic('<path d="M7 3 4 21M17 3l3 18M12 4v3M12 10.5v3M12 17v3"/>'),
   consumo: ic('<path d="M4 4v16h16"/><circle cx="9" cy="14" r="1.6"/><circle cx="13" cy="9.5" r="1.6"/><circle cx="18" cy="6" r="1.6"/>'),
   ajustes: ic('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
@@ -52,9 +54,9 @@ const guarda = (k, padrao) => { try { const v = N.ler(k); return v ? JSON.parse(
 const grava = (k, v) => N.gravar(k, JSON.stringify(v));
 let est = JSON.parse(N.estado());
 let viagens = [], recargas = [], itens = [], diario = [], aoVivo = null, carregou = false, versao = null;
-let prefs = Object.assign({ unidade: 'kwh', tarifa: null }, guarda('prefs', {}));
-let grupos = guarda('grupos', []), lugares = guarda('lugares', []), geo = guarda('geo', {}), dispensados = guarda('dispensados', []);
-let rota = { tela: 'diario' }, pilha = [], abertos = new Set(), marcando = null, periodo = 90, conta = null, lendo = false;
+let prefs = Object.assign({ unidade: 'kwh', tarifa: null, litro: null, kml: null, fatura: null }, guarda('prefs', {}));
+let grupos = guarda('grupos', []), lugares = guarda('lugares', []), geo = guarda('geo', {}), dispensados = guarda('dispensados', []), gastos = guarda('gastos', []);
+let rota = { tela: 'carro' }, pilha = [], abertos = new Set(), marcando = null, periodo = 90, conta = null, lendo = false, total = false;
 const pedidos = new Set();
 const cap = () => est.cfg.capacidade;
 
@@ -146,8 +148,8 @@ function htmlPlaca() {
   const meu = r.kmPorPonto && c.soc !== null ? `<b class="n">${nf(r.kmPorPonto * c.soc)}<small>km</small></b>` : `<em>aparece depois de<br>40 km de viagens</em>`;
   return `<section class="placa" aria-label="Situação do carro"><div class="placa-in">
     <div class="dest"><span>Bateria</span><b class="n">${c.soc === null ? '?' : nf(c.soc)}<small>%</small></b></div>
-    <div class="dest menor"><span>Autonomia</span><b class="n">${c.autonomia === null ? '?' : nf(c.autonomia)}<small>km</small></b></div>
-    <div class="dest menor"><span>No seu ritmo</span>${meu}</div>
+    <div class="dest"><span>Pelo seu consumo</span>${meu}</div>
+    <div class="dest menor"><span>Pelo painel do carro</span><b class="n">${c.autonomia === null ? '?' : nf(c.autonomia)}<small>km</small></b></div>
     <div class="pe"><span>${estado}${c.atualizado ? `, dados de ${haQuanto(c.atualizado).replace('há ', '')}${haQuanto(c.atualizado) === 'agora' ? '' : ' atrás'}` : ''}</span>
     <button data-a="atualizar" class="${lendo ? 'girando' : ''}" aria-label="Ler o carro agora">${I.atualizar}</button></div></div></section>`;
 }
@@ -259,19 +261,45 @@ function htmlSugestao(s) {
   return `<div class="elo falta">${trilho([{ s0: u.soc1, s1: u.soc1, c: 'parado' }])}<p>Estes ${vs.length} trechos, com ${km(D.soma(vs, v => v.km))}, parecem uma viagem só.</p>
     <div class="lado"><button class="txt" data-a="agrupar" data-de="${s[0].t0}" data-ate="${u.t1}">Agrupar</button><button class="txt fraco" data-a="dispensar" data-id="${esc(vs[0].id)}">Agora não</button></div></div>`;
 }
-function telaDiario() {
-  if (!est.conta.pronta && !diario.length && carregou) {
-    return `<div class="vazio"><h2>Conecte a conta Geely</h2><p>O app lê a bateria e o odômetro pela mesma nuvem do aplicativo da Geely e anota cada viagem e recarga sozinho. Você não precisa levar o celular no carro.</p>
+const convite = () => `<div class="vazio"><h2>Conecte a conta Geely</h2><p>O app lê a bateria e o odômetro pela mesma nuvem do aplicativo da Geely e anota cada viagem e recarga sozinho. Você não precisa levar o celular no carro.</p>
       <button class="bt forte largo" data-a="conectar">Conectar conta</button></div>`;
-  }
+const htmlAlerta = () => est.conta.pronta ? htmlAdvertencia() : `<div class="adv" style="margin-top:14px"><p>Conta Geely desconectada. O registro automático está parado.</p><button data-a="conectar">Conectar</button></div>`;
+function telaDiario() {
+  if (!est.conta.pronta && !diario.length && carregou) return convite();
   const podeAgrupar = diario.length > 1;
-  return `<div id="topo-vivo">${htmlVivo()}</div>
-    ${marcando ? '' : `<div class="acoes ${est.gravacao.ativa ? '' : 'par'}">${est.gravacao.ativa ? '' : `<button class="bt" data-a="gravar">${I.gps}Gravar percurso</button>`}<button class="bt largo" data-a="novarecarga">${'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 2 5 13.5h5.5L9.5 22 19 9.8h-6z"/></svg>'}Nova recarga</button></div>`}
+  return `${marcando ? '' : `<div class="titulo com-acao"><h1>Diário</h1><button class="txt azul" data-a="novarecarga">Nova recarga</button></div>${htmlAlerta()}`}
     <div class="${marcando ? 'marcando' : ''}">${htmlLista()}</div>
     ${!marcando && podeAgrupar ? `<div class="pe-acoes"><button class="txt" data-a="marcar">Agrupar viagens</button></div>` : ''}
     ${marcando ? htmlRodape() : ''}`;
 }
-const htmlVivo = () => marcando ? '' : (est.conta.pronta ? htmlPlaca() + htmlAdvertencia() : `<div class="adv" style="margin-top:14px"><p>Conta Geely desconectada. O registro automático está parado.</p><button data-a="conectar">Conectar</button></div>`) + htmlAgora();
+
+/* ---------- carro: como ele está agora e até onde vai ---------- */
+function telaCarro() {
+  if (!est.conta.pronta && !diario.length && carregou) return convite();
+  const c = est.carro, ini = D.cicloDe(Date.now(), 1).ini, doMes = viagens.filter(v => v.t1 >= ini), kmMes = D.soma(doMes, v => v.km);
+  const mes = new Date().toLocaleDateString('pt-BR', { month: 'long' }), aqui = lugar(c);
+  const uv = viagens.slice().sort((a, b) => b.t1 - a.t1)[0], ur = recargas.slice().sort((a, b) => b.t1 - a.t1)[0];
+  return `<div id="topo-vivo">${htmlVivo()}</div>
+    <div class="acoes ${est.gravacao.ativa ? '' : 'par'}">${est.gravacao.ativa ? '' : `<button class="bt" data-a="gravar">${I.gps}Gravar percurso</button>`}<button class="bt largo" data-a="novarecarga"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 2 5 13.5h5.5L9.5 22 19 9.8h-6z"/></svg>Nova recarga</button></div>
+    <dl class="ficha">${linha('Odômetro', c.odo === null ? null : nf(c.odo) + ' km')}${linha('Rodados em ' + mes, doMes.length ? km(kmMes) : null, plural(doMes.length, 'viagem', 'viagens'))}
+      ${c.lat !== null ? linha(c.ligado ? 'Visto por último' : 'Onde está', `<button class="txt" data-a="mapa" data-lat="${c.lat}" data-lon="${c.lon}">${esc(aqui || 'Ver no mapa')}</button>`) : ''}</dl>
+    ${htmlAlcance()}
+    ${uv || ur ? `<section class="sec com-acao"><h2>Últimas</h2><button class="txt" data-a="aba" data-t="diario">Ver diário</button></section>
+    <div class="lista soltas">${[uv, ur].filter(Boolean).sort((a, b) => b.t1 - a.t1).map(i => `<p class="quando">${i.tipo === 'viagem' ? 'Viagem' : 'Recarga'}, ${dia(i.t1).toLowerCase()}</p>` + (i.tipo === 'viagem' ? htmlViagem(i, 'primeiro ultimo') : htmlRecarga(i, 'primeiro ultimo'))).join('')}</div>` : ''}`;
+}
+/* Com a bateria de agora, até onde dá para ir em cada tipo de caminho. */
+function htmlAlcance() {
+  const soc = est.carro.soc;
+  if (soc === null) return '';
+  const fs = D.consumoPorFaixa(viagens.filter(v => v.t1 >= Date.now() - 180 * 86400000)).filter(f => f.confiavel);
+  if (!fs.length) return '';
+  const max = Math.max(...fs.map(f => f.km / f.gasto));
+  return `<section class="sec"><h2>Até onde vai com ${pct(soc)}</h2><p class="nota">Pelo consumo das suas viagens, até a bateria acabar.</p></section><div class="partes">${fs.map(f => {
+    const k = f.km / f.gasto;
+    return `<div class="parte"><div><b>${f.nome}</b><p class="n">${soc > 15 ? `${nf(k * (soc - 10))} km para chegar com 10%` : f.dica}</p></div><span class="c n">${nf(k * soc)} km</span><div class="medidor"><i style="width:${k / max * 100}%"></i></div></div>`;
+  }).join('')}</div>`;
+}
+const htmlVivo = () => est.conta.pronta ? htmlPlaca() + htmlAdvertencia() + htmlAgora() : htmlAlerta() + htmlAgora();
 
 /* ---------- agrupar ---------- */
 function intervalo() {
@@ -303,19 +331,21 @@ function folhaGrupo(de, ate, g) {
 }
 
 /* ---------- detalhe da viagem ---------- */
+const NOMES = { carro: 'Carro', diario: 'Diário', consumo: 'Consumo', custos: 'Custos', ajustes: 'Ajustes', viagem: 'Viagem' };
+const deOnde = () => { const a = pilha[pilha.length - 1]; return (a && NOMES[a.tela]) || 'Carro'; };
 const topo = (volta, acao = '') => `<div class="topo"><button class="volta" data-a="voltar">${I.volta}${volta}</button>${acao}</div>`;
 const linha = (t, v, extra) => v === null || v === undefined || v === '' ? '' : `<div><dt>${t}</dt><dd class="n">${v}${extra ? `<small>${extra}</small>` : ''}</dd></div>`;
 
 function telaViagem(id) {
   const v = achar(id);
-  if (!v) return topo('Diário') + '<div class="vazio"><h2>Esta viagem não existe mais</h2></div>';
+  if (!v) return topo(deOnde()) + '<div class="vazio"><h2>Esta viagem não existe mais</h2></div>';
   if (v.tipo === 'grupo') return telaGrupo(v);
   const [a, b] = pontas(v), c = consumoTexto(v), mg = D.margem(v, cap());
   const ps = D.partes(v, cap());
   const local = (p, n, vazio) => `<button class="${n ? '' : 'sem'}" data-a="nomear" data-lat="${p.lat}" data-lon="${p.lon}" aria-label="Dar nome ao local: ${esc(n || vazio)}">${esc(n || vazio)}</button>`;
   const lim = mg ? [converte(mg.min), converte(mg.max)].filter(x => x !== null).sort((x, y) => x - y) : null;
   const max = ps.length ? Math.max(...ps.map(p => p.consumo)) : 0;
-  return topo('Diário') + `<div class="rota"><span class="n">${hh(v.t0)}</span>${local(v.de, a, 'Dar nome à saída')}<span class="n">${hh(v.t1)}</span>${local(v.ate, b, 'Dar nome à chegada')}</div>
+  return topo(deOnde()) + `<div class="rota"><span class="n">${hh(v.t0)}</span>${local(v.de, a, 'Dar nome à saída')}<span class="n">${hh(v.t1)}</span>${local(v.ate, b, 'Dar nome à chegada')}</div>
     <p class="data">${dia(v.t0, true)}</p>
     ${c.txt ? `<div class="destaque n"><b>${c.txt}</b><span>${unid()}</span></div>` : `<div class="destaque"><span>${maius(c.sem)}</span></div>`}
     ${c.aprox && lim && lim.length > 1 ? `<p class="nota">Fica entre ${nf(lim[0], 1)} e ${nf(lim[1], 1)}. A Geely informa a bateria sem casas decimais, e numa viagem curta 1% faz diferença.</p>` : v.gasto !== null && v.gasto < 2 ? `<p class="nota" style="padding:4px var(--margem) 0">A bateria caiu ${v.gasto <= 0 ? 'menos de 1%' : '1%'}. Agrupe com outras viagens para ter um número confiável.</p>` : ''}
@@ -323,24 +353,26 @@ function telaViagem(id) {
     ${htmlMapa(v)}
     <dl class="ficha">${linha('Distância', km(v.km))}${linha('Tempo', duracao(v.t1 - v.t0), v.media ? `média de ${nf(v.media)} km/h${v.vmax ? `, máxima de ${nf(v.vmax)}` : ''}` : '')}
       ${v.soc0 !== null ? linha('Bateria', `${pct(v.soc0)} → ${pct(v.soc1)}`, v.entrou ? `com ${nf(v.entrou)}% recarregados no caminho` : '') : ''}
-      ${linha('Energia', v.kwh === null ? null : nf(v.kwh, 1) + ' kWh')}${linha('Custo', v.custo === null || v.custo === undefined ? null : reais(v.custo), v.custo ? `${reais(v.custo / v.km)} por km` : '')}
+      ${linha('Energia', v.kwh === null ? null : nf(v.kwh, 1) + ' kWh')}${linha(D.gastosDaViagem(gastos, v).length ? 'Custo da energia' : 'Custo', v.custo === null || v.custo === undefined ? null : reais(v.custo), v.custo ? `${reais(v.custo / v.km)} por km` : '')}${fichaGastos(v)}
       ${v.sobe || v.desce ? linha('Relevo', `subiu ${nf(v.sobe)} m`, `desceu ${nf(v.desce)} m`) : ''}
       ${v.bordo ? linha('Computador de bordo', nf(converte(v.bordo), 1) + ' ' + unid()) : ''}
       ${v.vao >= 10 ? linha('Maior trecho sem sinal', duracao(v.vao * D.MIN), v.gps ? 'percurso completado pelo GPS do celular' : '') : ''}</dl>
     ${ps.length ? `<section class="sec"><h2>Onde a bateria foi</h2><p class="nota">Consumo em ${unid()} por parte do caminho.</p></section><div class="partes">${ps.map(p => `<div class="parte"><div><b class="n">Do km ${nf(p.a)} ao ${nf(p.b)}</b><p class="n">${[p.sobe - p.desce > 30 ? `sobe ${nf(p.sobe - p.desce)} m` : p.desce - p.sobe > 30 ? `desce ${nf(p.desce - p.sobe)} m` : 'plano', p.media ? `${nf(p.media)} km/h` : '', p.semSinal ? 'com trecho sem sinal' : ''].filter(Boolean).join(', ')}</p></div><span class="c n">${nf(converte(p.consumo), 1)}</span><div class="medidor"><i style="width:${p.consumo / max * 100}%"></i></div></div>`).join('')}</div>` : ''}
+    ${htmlGastosViagem(v)}
     <div class="pe-acoes">${v.ate.lat !== null ? `<button class="txt" data-a="mapa" data-lat="${v.ate.lat}" data-lon="${v.ate.lon}">Abrir a chegada no mapa</button>` : ''}
       <button class="txt" data-a="enviar" data-arq="${esc(v.arquivo)}">Enviar os dados desta viagem</button><button class="txt perigo" data-a="apagarviagem" data-id="${esc(v.id)}">Apagar viagem</button></div>`;
 }
 function telaGrupo(g) {
   const c = consumoTexto(g), ab = g.viagens.filter(v => v.gasto >= 2);
-  return topo('Diário', `<button class="txt" data-a="renomear" data-id="${esc(g.id)}">Mudar nome</button>`) + `<div class="titulo" style="padding-top:6px"><h1>${esc(g.nome)}</h1><p class="n">${datas(g.t0, g.t1)}, das ${hh(g.t0)} às ${hh(g.t1)}</p></div>
+  return topo(deOnde(), `<button class="txt" data-a="renomear" data-id="${esc(g.id)}">Mudar nome</button>`) + `<div class="titulo" style="padding-top:6px"><h1>${esc(g.nome)}</h1><p class="n">${datas(g.t0, g.t1)}, das ${hh(g.t0)} às ${hh(g.t1)}</p></div>
     ${c.txt ? `<div class="destaque n"><b>${c.txt}</b><span>${unid()}</span></div>` : `<div class="destaque"><span>${maius(c.sem)}</span></div>`}
     <div class="perfil" id="perfil"></div>
     ${htmlMapa(g)}
     <dl class="ficha">${linha('Distância', km(g.km), plural(g.viagens.length, 'trecho', 'trechos'))}${linha('Tempo dirigindo', duracao(g.movimento), g.media ? `média de ${nf(g.media)} km/h` : '')}${linha('Energia usada', g.kwh === null ? null : nf(g.kwh, 1) + ' kWh')}
-      ${linha('Custo da energia usada', g.custo === null ? null : reais(g.custo), g.custo ? `${reais(g.custo / g.km)} por km` : '')}${g.recargas.length ? linha('Pago em recargas', g.pago === null ? 'falta informar' : reais(g.pago), plural(g.recargas.length, 'recarga', 'recargas')) : ''}
+      ${linha('Custo da energia usada', g.custo === null ? null : reais(g.custo), g.custo ? `${reais(g.custo / g.km)} por km` : '')}${fichaGastos(g)}${g.recargas.length ? linha('Pago em recargas', g.pago === null ? 'falta informar' : reais(g.pago), plural(g.recargas.length, 'recarga', 'recargas')) : ''}
       ${g.sobe || g.desce ? linha('Relevo', `subiu ${nf(g.sobe)} m`, `desceu ${nf(g.desce)} m`) : ''}</dl>
     <section class="sec"><h2>Trechos e recargas</h2></section><div class="lista" style="margin-top:10px">${g.itens.slice().reverse().map((it, i, xs) => (i ? elo(it, xs[i - 1]) : '') + (it.tipo === 'viagem' ? htmlViagem(it, i === xs.length - 1 ? 'ultimo' : '') : htmlRecarga(it))).join('')}</div>
+    ${htmlGastosViagem(g)}
     <div class="pe-acoes"><button class="txt perigo" data-a="desagrupar" data-id="${esc(g.id)}">Desagrupar</button><p class="nota">Os trechos e as recargas voltam separados para o diário. Nada é apagado.</p></div>`;
 }
 
@@ -581,7 +613,7 @@ function salvarRecarga() {
 /* ---------- consumo ---------- */
 function telaConsumo() {
   const desde = periodo ? Date.now() - periodo * 86400000 : 0;
-  const vs = viagens.filter(v => v.t1 >= desde), rs = recargas.filter(r => r.t1 >= desde), sabe = vs.filter(v => v.gasto !== null);
+  const vs = viagens.filter(v => v.t1 >= desde), sabe = vs.filter(v => v.gasto !== null);
   const kms = D.soma(sabe, v => v.km), c = resumoTexto(sabe);
   const pb = (d, t) => `<button data-a="periodo" data-d="${d}" aria-pressed="${periodo === d}">${t}</button>`;
   let h = `<div class="titulo"><h1>Consumo</h1></div><div class="periodo">${pb(30, '30 dias')}${pb(90, '3 meses')}${pb(0, 'Tudo')}</div>`;
@@ -593,11 +625,6 @@ function telaConsumo() {
     return `<div class="faixa"><b>${x.nome}</b><span class="c n">${x.confiavel ? nf(consumo(x.gasto / 100 * cap(), x.km), 1) : ''}</span><p>${x.dica}</p><p class="n">${x.confiavel ? `vai até ${nf(x.km / x.gasto * 100)} km` : x.km < 20 ? `faltam ${falta} km para medir` : 'falta gastar mais bateria para medir'}</p></div>`;
   }).join('')}</div>`;
   h += htmlDispersao(sabe.filter(v => v.media && v.gasto >= 2));
-  const pago = D.soma(rs, r => r.valor), semValor = rs.filter(r => r.valor === null).length, comValor = rs.filter(r => r.valor !== null);
-  const kp = D.soma(comValor, r => r.kwhMedido || r.kwh), custo = D.soma(vs, v => v.custo), kc = D.soma(vs.filter(v => v.custo !== null && v.custo !== undefined), v => v.km);
-  h += `<section class="sec"><h2>Gasto com energia</h2></section>`;
-  if (!rs.length && !prefs.tarifa) h += `<div class="bloco"><p class="nota">Registre o valor das recargas ou informe a tarifa de casa para ver quanto custa cada quilômetro.</p><button class="txt" data-a="ajuste" data-c="tarifa">Informar tarifa de casa</button></div>`;
-  else h += `<dl class="ficha" style="margin-top:12px">${linha('Pago em recargas', comValor.length ? reais(pago) : null, plural(rs.length, 'recarga', 'recargas') + (semValor ? `, ${semValor} sem valor` : ''))}${linha('Preço médio do kWh', kp ? reais(pago / kp) : null)}${linha('Custo por 100 km', kc ? reais(custo / kc * 100) : null)}</dl>`;
   return h;
 }
 function htmlDispersao(vs) {
@@ -611,6 +638,112 @@ function htmlDispersao(vs) {
   for (let x = 20; x <= xm; x += 20) if (x !== xm - 20 || xm < 100) g += `<text x="${X(x)}" y="${H - 6}" text-anchor="${x === xm ? 'end' : 'middle'}">${x}${x === xm ? ' km/h' : ''}</text>`;
   g += vs.map((v, i) => `<circle cx="${X(v.media).toFixed(1)}" cy="${Y(ys[i]).toFixed(1)}" r="${(4 + 10 * Math.sqrt(v.km / kmax)).toFixed(1)}" />`).join('') + vs.map((v, i) => `<circle class="alvo" cx="${X(v.media).toFixed(1)}" cy="${Y(ys[i]).toFixed(1)}" r="16" data-a="item" data-id="${esc(v.id)}"/>`).join('');
   return `<section class="sec"><h2>Velocidade e consumo</h2><p class="nota">Cada círculo é uma viagem, maior quanto mais longa. Mais alto ${prefs.unidade === 'kwh' ? 'gasta mais' : 'rende mais'}. Toque para abrir.</p></section><div class="disp"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Consumo de cada viagem pela velocidade média">${g}</svg></div>`;
+}
+
+/* ---------- custos ---------- */
+const TIPOS = [
+  ['pedagio', 'Pedágio', '<path d="M5 20V7M3 20h4M5 10l15-4M10 8.7l1 3M15 7.4l1 3"/>'],
+  ['estacionamento', 'Estacionamento', '<path d="M16 5H8v14h8M8 12h6"/>'],
+  ['seguro', 'Seguro', '<path d="M12 3l7.5 2.8V12c0 4.5-3.2 7.6-7.5 9-4.3-1.4-7.5-4.5-7.5-9V5.8z"/>'],
+  ['imposto', 'IPVA e licenciamento', '<path d="M6 3h8l4 4v14H6zM9 12h6M9 16h6"/>'],
+  ['manutencao', 'Manutenção', '<path d="M20 7.5a4.5 4.5 0 0 1-6 4.2L7.5 18.2a1.9 1.9 0 0 1-2.7-2.7L11.3 9A4.5 4.5 0 0 1 16.5 3l-2.7 2.7.5 2.5 2.5.5z"/>'],
+  ['financiamento', 'Financiamento', '<path d="M4 6h16v14H4zM4 10.5h16M8 3.5V7M16 3.5V7"/>'],
+  ['outro', 'Outro', '<path d="M5 12h.01M12 12h.01M19 12h.01"/>'],
+];
+const tipoDe = k => TIPOS.find(t => t[0] === k) || TIPOS[TIPOS.length - 1];
+const nomeGasto = g => g.detalhe || tipoDe(g.categoria)[1];
+const porKm = v => reais(v) + ' por km';
+
+function lancamento(x) {
+  if (x.tipo === 'recarga') {
+    const k = x.kwhMedido || x.kwh;
+    return `<button class="lanc" data-a="item" data-id="${esc(x.id)}"><span class="serv">${I.raio}</span><span class="q"><b>${esc(nomeRecarga(x) || 'Recarga')}</b><span class="n">${curta(x.t1)}${k ? `, ${nf(k, 1)} kWh` : ''}</span></span>${x.valor === null ? '<span class="pede">Informar valor</span>' : `<span class="valor n">${x.valor === 0 ? 'Grátis' : reais(x.valor)}</span>`}</button>`;
+  }
+  const g = x.gasto, t = tipoDe(g.categoria);
+  return `<button class="lanc" data-a="gasto" data-id="${esc(g.id)}"><span class="serv neutro">${ic(t[2])}</span><span class="q"><b>${esc(nomeGasto(g))}</b><span class="n">${curta(x.t)}${g.detalhe ? ', ' + t[1].toLowerCase().replace('ipva', 'IPVA') : ''}${x.de > 1 ? `, parcela ${x.n} de ${x.de}` : ''}</span></span><span class="valor n">${reais(x.valor)}</span></button>`;
+}
+function htmlEconomia() {
+  const desde = Date.now() - 30 * 86400000, e = D.economia(viagens, desde, prefs.litro, prefs.kml);
+  const fora = e.deFora > 1 ? ` Ficaram de fora ${km(e.deFora)} sem leitura da bateria.` : '';
+  if (!e.km) return `<div class="bloco"><p class="nota">${viagens.some(v => v.t1 >= desde) ? 'Registre o valor de uma recarga ou informe a tarifa de casa para ver quanto custa cada quilômetro.' : 'Sem viagens medidas nos últimos 30 dias.'}</p>${prefs.tarifa ? '' : '<button class="txt" data-a="ajuste" data-c="tarifa">Informar tarifa de casa</button>'}</div>`;
+  if (e.gasolina === null) return `<div class="destaque n"><b>${reais(e.eletrico / e.km)}</b><span>por km</span></div><p class="nota">Nos últimos 30 dias, ${reais(e.eletrico)} em energia para rodar ${km(e.km)}.${fora}</p>
+    <div class="bloco"><button class="bt forte largo" data-a="gasolina">Comparar com a gasolina</button></div>`;
+  const max = Math.max(e.eletrico, e.gasolina), barra = (n, p, v, cls) => `<div class="parte larga"><div><b>${n}</b><p class="n">${p}</p></div><span class="c n">${reais(v)}</span><div class="medidor"><i class="${cls}" style="width:${v / max * 100}%"></i></div></div>`;
+  return `<div class="destaque n"><b>${reais(Math.abs(e.poupou))}</b><span>${e.poupou >= 0 ? 'a menos que a gasolina' : 'a mais que a gasolina'}</span></div><p class="nota">Nos últimos 30 dias, em ${km(e.km)}.${fora}</p>
+    <div class="partes">${barra('Seu carro', `${porKm(e.eletrico / e.km)}, energia usada`, e.eletrico, '')}${barra('Carro a gasolina', `${porKm(e.gasolina / e.km)}, fazendo ${nf(prefs.kml, prefs.kml % 1 ? 1 : 0)} km por litro`, e.gasolina, 'cinza')}</div>
+    <div class="bloco" style="margin-top:4px"><button class="txt" data-a="gasolina">Gasolina a ${reais(prefs.litro)} o litro. Mudar</button></div>`;
+}
+function htmlCiclo(c, i) {
+  const k = 'c' + c.ini, ab = abertos.has(k) !== (i === 0), fatura = !!prefs.fatura, d0 = new Date(c.ini);
+  const nome = fatura ? datas(c.ini, c.fim - D.HORA, 'short') : maius(d0.toLocaleDateString('pt-BR', { month: 'long' })) + (d0.getFullYear() !== new Date().getFullYear() ? ' de ' + d0.getFullYear() : '');
+  const soma = c.energia + (total ? c.outros : 0), xs = [...c.recargas, ...(total ? c.gastos : [])].sort((a, b) => (b.t1 || b.t) - (a.t1 || a.t));
+  const faltam = Math.max(1, Math.ceil((c.fim - Date.now()) / 86400000)), n = c.semValor.length;
+  const sub = [c.km ? km(c.km) : '', c.kwh ? nf(c.kwh, 1) + ' kWh' : ''].filter(Boolean).join(' e ');
+  return `<div class="ciclo"><div class="mes"><div><h2>${nome}</h2><p class="n">${c.atual && fatura ? `Fecha em ${plural(faltam, 'dia', 'dias')}${sub ? '<br>' : ''}` : ''}${sub}</p></div><div class="med n">${!soma && n ? '' : `<b>${reais(soma)}</b>`}${!n && c.km >= 20 && soma ? `<p>${porKm(soma / c.km)}</p>` : ''}</div></div>
+    ${total && c.energia && c.outros ? `<div class="medidor dupla"><i class="azul" style="width:${c.energia / soma * 100}%"></i></div><p class="legenda n"><span>Energia ${reais(c.energia)}</span><span>Outros ${reais(c.outros)}</span></p>` : ''}
+    ${n ? `<p class="nota">Falta o valor de ${n === 1 ? 'uma recarga' : n + ' recargas'}.</p>` : ''}
+    ${!total && c.outros ? `<p class="nota n">Fora deste total: ${reais(c.outros)} em outros gastos.</p>` : ''}
+    ${xs.length ? `<button class="abre" data-a="abrir" data-id="${k}" aria-expanded="${ab}">${plural(xs.length, 'lançamento', 'lançamentos')}${I.baixo}</button>${ab ? `<div class="lancs">${xs.map(lancamento).join('')}</div>` : ''}` : ''}</div>`;
+}
+function telaCustos() {
+  const cs = D.ciclos(viagens, recargas, gastos, prefs.fatura || 1, Date.now()).filter(c => c.recargas.length || c.gastos.length || c.atual);
+  const seg = (v, t) => `<button data-a="total" data-v="${v}" aria-pressed="${total === !!v}">${t}</button>`;
+  return `<div class="titulo"><h1>Custos</h1></div>${htmlEconomia()}
+    <section class="sec com-acao"><h2>Gastos</h2><button class="txt" data-a="fatura">${prefs.fatura ? `Fatura fecha dia ${prefs.fatura}` : 'Por mês'}</button></section>
+    <div class="periodo" style="padding-top:8px">${seg(0, 'Energia')}${seg(1, 'Custo total')}</div>
+    ${cs.length ? cs.map(htmlCiclo).join('') : `<div class="bloco"><p class="nota">As recargas aparecem aqui assim que forem registradas.</p></div>`}
+    <div class="bloco" style="margin-top:22px">${total ? '<button class="bt largo" data-a="novogasto">Adicionar gasto</button>' : '<button class="bt largo" data-a="novarecarga">Nova recarga</button>'}</div>
+    ${total ? '<p class="nota" style="padding:10px var(--margem) 0">Pedágio, estacionamento, seguro, IPVA, manutenção e o que mais o carro custar.</p>' : ''}`;
+}
+const fichaGastos = v => { const x = D.soma(D.gastosDaViagem(gastos, v), g => g.valor); return x ? linha('Pedágio e outros', reais(x)) + (v.custo ? linha('Custo total', reais(v.custo + x), porKm((v.custo + x) / v.km)) : '') : ''; };
+function htmlGastosViagem(v) {
+  const gs = D.gastosDaViagem(gastos, v);
+  return `<section class="sec"><h2>Outros gastos</h2>${gs.length ? '' : '<p class="nota">Pedágio e estacionamento entram no custo da viagem.</p>'}</section>
+    ${gs.length ? `<div class="lancs avulsas">${gs.map(g => lancamento({ tipo: 'gasto', gasto: g, valor: g.valor, t: g.t, n: 1, de: 1 })).join('')}</div>` : ''}<div class="bloco" style="margin-top:4px"><button class="txt" data-a="novogasto" data-id="${esc(v.id)}">Adicionar gasto</button></div>`;
+}
+let gastoAberto = null;
+const soDia = t => paraCampo(t).slice(0, 10);
+function folhaGasto(g) {
+  gastoAberto = g;
+  abrirFolha(`<h2>${g.id ? 'Gasto' : 'Novo gasto'}</h2>${g.naViagem ? `<p class="nota">Na viagem de ${datas(g.t, g.t)}.</p>` : ''}
+    <div class="rapidos" role="group" aria-label="Tipo de gasto">${TIPOS.map(t => `<button data-a="tipogasto" data-v="${t[0]}" aria-pressed="${t[0] === g.categoria}">${t[1]}</button>`).join('')}</div>
+    <label class="campo"><span>Quanto custou?</span><div class="entrada grande"><i>R$</i><input id="x-valor" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${g.valor === null ? '' : nf(g.valor, 2)}"></div></label>
+    <label class="campo"><span>Detalhe</span><div class="entrada"><input id="x-det" autocomplete="off" maxlength="60" placeholder="opcional" value="${esc(g.detalhe || '')}"></div></label>
+    ${g.naViagem ? '' : `<div class="dois"><label class="campo"><span>Data</span><div class="entrada"><input id="x-dia" type="date" value="${soDia(g.t)}"></div></label>
+      <label class="campo"><span>Meses</span><div class="entrada"><input id="x-meses" inputmode="numeric" autocomplete="off" value="${g.meses || 1}"></div></label></div><p class="nota" style="margin-top:6px">Para parcelas, digite por quantos meses este valor se repete.</p>`}
+    <p class="erro" id="x-erro" hidden></p>
+    <div class="fim"><button class="bt forte largo" data-a="salvargasto">Salvar gasto</button>${g.id ? '<button class="txt perigo" data-a="apagargasto">Apagar gasto</button>' : '<button class="txt" data-a="fechar">Cancelar</button>'}</div>`);
+}
+function guardarGastos() {
+  grava('gastos', gastos);
+  const l = gastos.slice().sort((a, b) => a.t - b.t).map(g => [soDia(g.t), tipoDe(g.categoria)[1], (g.detalhe || '').replace(/[,\n"]/g, ' '), g.valor.toFixed(2), g.meses || 1, g.naViagem ? 'sim' : ''].join(','));
+  N.planilhaGastos(l.length ? 'data,tipo,detalhe,valor_reais,meses,na_viagem\n' + l.join('\n') + '\n' : '');
+}
+function salvarGasto() {
+  const erro = t => { const e = $('#x-erro'); e.textContent = t; e.hidden = false; e.scrollIntoView({ block: 'center' }); };
+  const g = gastoAberto, v = lerNum($('#x-valor').value);
+  if (!(v > 0)) return erro('Digite quanto custou, como 12,80.');
+  let t = g.t, meses = 1;
+  if (!g.naViagem) {
+    const [a, m, d] = $('#x-dia').value.split('-').map(Number); meses = lerNum($('#x-meses').value) || 1;
+    if (!a) return erro('Escolha a data.');
+    if (!Number.isInteger(meses) || meses < 1 || meses > 120) return erro('Meses precisa ser um número de 1 a 120.');
+    t = new Date(a, m - 1, d, 12).getTime();
+  }
+  const novo = { id: g.id || 'x' + Date.now(), categoria: g.categoria, detalhe: $('#x-det').value.trim() || null, valor: v, t, meses, naViagem: !!g.naViagem };
+  gastos = gastos.filter(x => x.id !== novo.id).concat([novo]);
+  guardarGastos(); fecharFolha(); pintar(); avisar('Gasto salvo');
+}
+function folhaGasolina() {
+  abrirFolha(`<h2>Comparar com a gasolina</h2><p class="nota">Pense no carro que você usaria no lugar deste.</p>
+    <label class="campo"><span>Preço da gasolina</span><div class="entrada grande"><i>R$</i><input id="g-litro" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${prefs.litro ? nf(prefs.litro, 2) : ''}"></div></label>
+    <label class="campo"><span>Quantos km ele faz por litro?</span><div class="entrada"><input id="g-kml" inputmode="decimal" autocomplete="off" placeholder="12" value="${prefs.kml ? String(prefs.kml).replace('.', ',') : ''}"><i>km/L</i></div></label>
+    <p class="erro" id="g-erro" hidden></p><div class="fim"><button class="bt forte largo" data-a="salvargasolina">Salvar</button><button class="txt" data-a="fechar">Cancelar</button></div>`);
+}
+function folhaFatura() {
+  abrirFolha(`<h2>Como separar os gastos</h2><p class="nota">Se você paga no cartão, os gastos podem seguir a fatura. Sem dia de fechamento, vale o mês do calendário.</p>
+    <label class="campo"><span>Dia em que a fatura fecha</span><div class="entrada"><input id="f-dia" inputmode="numeric" autocomplete="off" maxlength="2" placeholder="nenhum" value="${prefs.fatura || ''}"></div></label>
+    <p class="erro" id="f-erro" hidden></p><div class="fim"><button class="bt forte largo" data-a="salvarfatura">Salvar</button><button class="txt" data-a="${prefs.fatura ? 'semfatura' : 'fechar'}">${prefs.fatura ? 'Voltar para o mês do calendário' : 'Cancelar'}</button></div>`);
 }
 
 /* ---------- ajustes ---------- */
@@ -633,7 +766,7 @@ function telaLugares() {
 }
 function telaArquivos() {
   const fs = JSON.parse(N.arquivos());
-  const nome = f => f.startsWith('viagem_') ? 'Percurso do GPS' : f.startsWith('trajeto_') ? 'Viagem automática' : f === 'trajetos.csv' ? 'Resumo das viagens' : f.startsWith('recargas') ? 'Recargas' : f;
+  const nome = f => f.startsWith('viagem_') ? 'Percurso do GPS' : f.startsWith('trajeto_') ? 'Viagem automática' : f === 'trajetos.csv' ? 'Resumo das viagens' : f.startsWith('recargas') ? 'Recargas' : f === 'gastos.csv' ? 'Outros gastos' : f;
   return topo('Ajustes') + `<div class="titulo" style="padding-top:6px"><h1>Arquivos</h1><p>Ficam só neste celular. Desinstalar o app apaga tudo.</p></div>
     ${fs.length ? `<div class="bloco"><button class="bt largo" data-a="enviartudo">Enviar todos os dados</button></div><div class="ajustes">${fs.map(f => aj('arquivo', nome(f.nome), `${dia(f.t)}, ${hh(f.t)}`, nf(Math.max(1, f.tam / 1024)) + ' KB', `data-arq="${esc(f.nome)}"`)).join('')}</div>` : '<div class="vazio" style="padding-top:12px"><p>Nenhum arquivo ainda.</p></div>'}`;
 }
@@ -688,14 +821,14 @@ function ligarCaptcha() {
 
 /* ---------- folha, aviso ---------- */
 function abrirFolha(h) { folha.innerHTML = `<div class="folha" role="dialog" aria-modal="true">${h}</div>`; folha.hidden = false; $('#aviso').classList.remove('on'); const i = folha.querySelector('input'); if (i && !i.value) i.focus(); }
-function fecharFolha() { folha.hidden = true; folha.innerHTML = ''; editando = null; }
+function fecharFolha() { folha.hidden = true; folha.innerHTML = ''; editando = null; gastoAberto = null; }
 function confirmar(t, p, a, bt, extra) { abrirFolha(`<h2>${t}</h2><p class="nota">${p}</p><div class="fim"><button class="bt parar largo" data-a="${a}" ${extra}>${bt}</button><button class="txt" data-a="fechar">Cancelar</button></div>`); }
 let tAviso;
 function avisar(t) { const a = $('#aviso'); a.textContent = t; a.classList.add('on'); clearTimeout(tAviso); tAviso = setTimeout(() => a.classList.remove('on'), 2600); }
 
 /* ---------- navegação ---------- */
-const ABAS = [['diario', 'Diário', I.diario], ['consumo', 'Consumo', I.consumo], ['ajustes', 'Ajustes', I.ajustes]];
-const TELAS = { diario: telaDiario, consumo: telaConsumo, ajustes: telaAjustes, viagem: () => telaViagem(rota.id), mapa: telaMapa, conta: telaConta, lugares: telaLugares, arquivos: telaArquivos };
+const ABAS = [['carro', 'Carro', I.carro], ['diario', 'Diário', I.diario], ['consumo', 'Consumo', I.consumo], ['custos', 'Custos', I.custos], ['ajustes', 'Ajustes', I.ajustes]];
+const TELAS = { carro: telaCarro, custos: telaCustos, diario: telaDiario, consumo: telaConsumo, ajustes: telaAjustes, viagem: () => telaViagem(rota.id), mapa: telaMapa, conta: telaConta, lugares: telaLugares, arquivos: telaArquivos };
 function pintar(manterRolagem = true) {
   const y = tela.scrollTop;
   document.documentElement.dataset.tema = est.escuro ? 'escuro' : 'claro';
@@ -713,7 +846,7 @@ function voltar() {
   if (!folha.hidden) { fecharFolha(); return true; }
   if (marcando) { marcando = null; pintar(); return true; }
   if (pilha.length) { rota = pilha.pop(); if (rota.tela !== 'conta') conta = null; pintar(false); tela.scrollTop = rota.y || 0; return true; }
-  if (rota.tela !== 'diario') { rota = { tela: 'diario' }; pintar(false); return true; }
+  if (rota.tela !== 'carro') { rota = { tela: 'carro' }; pintar(false); return true; }
   return false;
 }
 
@@ -735,6 +868,26 @@ const A = {
   salvaranotacao: () => { const v = lerNum($('#m-v').value); if (!(v >= 0 && v <= 100) || v === null) return avisar('Digite um número de 0 a 100'); N.anotarBateria(v); fecharFolha(); avisar('Bateria anotada'); },
   novarecarga: b => { const d = b.dataset, c = est.carro, t = Date.now(); folhaRecarga({ id: null, t0: +d.t0 || t - D.HORA, t1: +d.t1 || t, soc0: d.s0 ? +d.s0 : null, soc1: d.s1 ? +d.s1 : c.soc, valor: null, kwhMedido: null, lugar: null, lat: d.t0 ? null : c.lat, lon: d.t0 ? null : c.lon, odo: d.t0 ? null : c.odo, auto: false }); },
   salvarrecarga: salvarRecarga,
+  total: b => { total = b.dataset.v === '1'; pintar(); },
+  gasto: b => { const g = gastos.find(x => x.id === b.dataset.id); if (g) folhaGasto(g); },
+  novogasto: b => {
+    const v = b.dataset.id ? achar(b.dataset.id) : null, p = v && (v.tipo === 'grupo' ? v.viagens[0] : v);
+    folhaGasto({ id: null, categoria: 'pedagio', detalhe: null, valor: null, t: p ? Math.round((p.t0 + p.t1) / 2) : Date.now(), meses: 1, naViagem: !!p });
+  },
+  tipogasto: b => { gastoAberto = Object.assign({}, gastoAberto, { categoria: b.dataset.v }); folha.querySelectorAll('[data-a="tipogasto"]').forEach(x => x.setAttribute('aria-pressed', x === b)); },
+  salvargasto: salvarGasto,
+  apagargasto: () => { const g = gastoAberto; confirmar('Apagar este gasto?', g.meses > 1 ? `Todas as ${g.meses} parcelas saem dos custos.` : 'Ele sai dos custos.', 'apagargastosim', 'Apagar gasto', `data-id="${esc(g.id)}"`); },
+  apagargastosim: b => { gastos = gastos.filter(x => x.id !== b.dataset.id); guardarGastos(); fecharFolha(); pintar(); avisar('Gasto apagado'); },
+  gasolina: folhaGasolina,
+  salvargasolina: () => {
+    const l = lerNum($('#g-litro').value), k = lerNum($('#g-kml').value), e = $('#g-erro'), erro = t => { e.textContent = t; e.hidden = false; };
+    if (!(l >= 1 && l <= 30)) return erro('Digite o preço do litro, como 6,20.');
+    if (!(k >= 2 && k <= 50)) return erro('Digite quantos km por litro, como 12.');
+    prefs.litro = l; prefs.kml = k; grava('prefs', prefs); fecharFolha(); pintar(); avisar('Salvo');
+  },
+  fatura: folhaFatura,
+  salvarfatura: () => { const v = lerNum($('#f-dia').value), e = $('#f-erro'); if (v !== null && !(Number.isInteger(v) && v >= 1 && v <= 31)) { e.textContent = 'Digite um dia de 1 a 31.'; e.hidden = false; return; } prefs.fatura = v; grava('prefs', prefs); fecharFolha(); pintar(); avisar('Salvo'); },
+  semfatura: () => { prefs.fatura = null; grava('prefs', prefs); fecharFolha(); pintar(); avisar('Salvo'); },
   'r-gratis': () => { $('#r-valor').value = '0,00'; },
   'r-tarifa': b => { if (b.dataset.v) $('#r-valor').value = nf(+b.dataset.v, 2); else if (prefs.tarifa) avisar('Informe a bateria antes e depois'); else { fecharFolha(); folhaAjuste('tarifa'); } },
   apagarrecarga: () => { const r = editando; confirmar('Apagar esta recarga?', 'O custo das viagens seguintes será recalculado.', 'apagarrecargasim', 'Apagar recarga', `data-id="${esc(r.id)}"`); },
@@ -783,7 +936,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.ta
 let vivoAnt = '';
 function vivo(forcar) {
   const el = $('#topo-vivo');
-  if (rota.tela !== 'diario' || !el) return;
+  if (rota.tela !== 'carro' || !el) return;
   const h = htmlVivo();
   if (forcar || h !== vivoAnt) { el.innerHTML = h; vivoAnt = h; }
 }
@@ -793,7 +946,7 @@ async function sincronizar(repintar) {
   const mudouTema = antes.escuro !== est.escuro;
   if (est.versao !== versao) { versao = est.versao; await carregar(); repintar = true; }
   if (antes.carro.lido !== est.carro.lido || est.carro.erro) lendo = false;
-  const mudou = mudouTema || antes.monitor.ligado !== est.monitor.ligado || antes.conta.pronta !== est.conta.pronta || antes.gravacao.ativa !== est.gravacao.ativa || JSON.stringify(antes.permissoes) !== JSON.stringify(est.permissoes);
+  const mudou = mudouTema || ['soc', 'odo', 'lat', 'ligado'].some(k => antes.carro[k] !== est.carro[k]) || antes.monitor.ligado !== est.monitor.ligado || antes.conta.pronta !== est.conta.pronta || antes.gravacao.ativa !== est.gravacao.ativa || JSON.stringify(antes.permissoes) !== JSON.stringify(est.permissoes);
   if ((repintar || mudou) && rota.tela !== 'conta' && rota.tela !== 'mapa') pintar(); else vivo();
 }
 let tGeo;

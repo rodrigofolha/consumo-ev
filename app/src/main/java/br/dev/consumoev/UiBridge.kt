@@ -200,6 +200,13 @@ class UiBridge(private val act: MainActivity, private val web: WebView) {
     @JavascriptInterface
     fun apagarRecarga(id: String) = Charges.delete(act, id)
 
+    /** Os outros gastos em planilha, para irem junto quando os dados são enviados. */
+    @JavascriptInterface
+    fun planilhaGastos(csv: String) {
+        val f = File(TripFiles.dir(act), "gastos.csv")
+        if (csv.isBlank()) f.delete() else f.writeText(csv)
+    }
+
     @JavascriptInterface
     fun arquivos(): String {
         val out = JSONArray()

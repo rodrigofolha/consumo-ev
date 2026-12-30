@@ -20,6 +20,9 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Conferir as contas de custos
+        run: node teste/custos.js
+
       - name: Compilar
         run: |
           chmod +x gradlew

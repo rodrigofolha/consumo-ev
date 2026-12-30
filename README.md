@@ -12,11 +12,14 @@ aplicativo da Geely e anota cada viagem e recarga sozinho, sem o celular no carr
 
 ## Telas
 
-- **Diário.** A placa mostra o carro agora. Embaixo, viagens e recargas em ordem de tempo. O trilho à esquerda é a
+- **Carro.** Bateria, autonomia pelo seu consumo e pelo painel, odômetro, km do mês, até onde vai com a bateria de agora
+  (cidade e estrada), última viagem e última recarga.
+- **Diário.** Viagens e recargas em ordem de tempo. O trilho à esquerda é a
   bateria de 0 a 100%: verde nas viagens, azul nas recargas.
 - **Viagem.** Bateria e relevo no mesmo gráfico (deslize o dedo), consumo por parte do caminho e percurso.
   O pontilhado marca trecho sem sinal. Toque no local de saída ou chegada para dar um nome.
-- **Consumo.** Média, cidade x estrada, alcance com 100%, velocidade x consumo e custo por 100 km.
+- **Consumo.** Média, cidade x estrada, alcance com 100% e velocidade x consumo.
+- **Custos.** Economia em relação à gasolina nos últimos 30 dias, gasto por mês ou por fatura do cartão e custo total.
 - **Ajustes.** Conta Geely, registro automático, capacidade da bateria, tarifa de casa, unidade, lugares e arquivos.
 
 ## Recargas
@@ -26,6 +29,17 @@ tarifa de casa, marcar como grátis ou registrar à mão em **Nova recarga**. Se
 diário mostra o ponto e oferece registrar.
 
 O custo de cada viagem usa o preço médio da energia que estava na bateria naquele momento.
+
+## Custos
+
+- **Economia.** Compara a energia usada nas viagens com a gasolina que outro carro gastaria nos mesmos km. Você informa o
+  preço do litro e quantos km por litro ele faz.
+- **Fatura.** Toque em **Por mês** e digite o dia em que a fatura do cartão fecha. Sem isso, vale o mês do calendário.
+- **Custo total.** Soma pedágio, estacionamento, seguro, IPVA, manutenção e outros. Para parcelas, informe em quantos meses
+  o valor se repete. Um pedágio adicionado dentro da viagem entra também no custo dela.
+
+A tarifa de casa vezes a energia da bateria não inclui a perda do carregador. Com o valor pago ou os kWh do carregador na
+recarga, a conta fica completa.
 
 ## Agrupar viagens
 
@@ -65,7 +79,7 @@ app/src/main/java/.../
   geely/                       conta e leitura pela nuvem
   TripRecorderService.kt       gravação com o GPS do celular
   car/                         tela do Android Auto
-teste/                         dados de exemplo e teste num celular virtual
+teste/                         contas de custos, dados de exemplo e teste num celular virtual
 ```
 
 Cada envio para `main` gera o APK e atualiza a versão para baixar. Enviar para um ramo `tela-...` abre o app num celular

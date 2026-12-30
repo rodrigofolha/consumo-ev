@@ -11,8 +11,8 @@ android {
         applicationId = "br.dev.consumoev"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.1"
+        versionCode = 4
+        versionName = "1.2"
     }
 
     // Chave fixa (uso pessoal, repositório privado): permite instalar cada APK novo por cima do anterior.
