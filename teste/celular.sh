@@ -51,11 +51,11 @@ toque 540 420; foto 7b-conta 3
 adb shell input keyevent KEYCODE_BACK; sleep 1; toque 324 2230; sleep 2
 adb shell input swipe 540 1900 540 300 300; sleep 1; adb shell input swipe 540 1900 540 700 300; sleep 2; toque 600 1300; foto 7c-viagem 3
 adb shell cmd uimode night yes; foto 8-escuro 15
-postadas() { adb shell dumpsys notification --stats -p $P | tr ',{}' '\n\n\n' | grep -E "num(EnqueuedByApp|PostedByApp|UpdatedByApp)" | sort -u | tr -d ' \r' | tr '\n' ' '; }
+postadas() { adb shell dumpsys notification --noredact | tr -d '\r' | awk -v p="pkg=$P " '/NotificationRecord\(/ {ok = index($0, p) > 0; if (ok) {match($0, /id=[0-9]+/); id = substr($0, RSTART, RLENGTH)}} ok && /mUpdateTimeMs|mCreationTimeMs/ {gsub(/^ +/, ""); print id, $0}' | sort -u | tr '\n' ' '; }
 echo "--- notificações antes: $(postadas)"
 for i in 1 2 3 4 5; do adb shell am start -n $A > /dev/null; sleep 4; adb shell input keyevent KEYCODE_HOME; sleep 2; done # cada volta ao app pede uma leitura
 echo "--- notificações depois de 5 leituras: $(postadas)"
-adb shell cmd statusbar expand-notifications; foto 9-notificacoes 4; adb shell cmd statusbar collapse; adb shell am start -n $A > /dev/null; sleep 3
+adb shell cmd statusbar expand-notifications; foto 9-notificacoes 4; echo "--- registro bruto:"; adb shell dumpsys notification --noredact | grep -A70 "NotificationRecord(.*pkg=$P" | grep -iE "NotificationRecord|TimeMs|android.text|importance=" | head -20; adb shell cmd statusbar collapse; adb shell am start -n $A > /dev/null; sleep 3
 echo "--- próxima leitura:"; adb shell dumpsys alarm | grep -A6 "$P" | grep -E "tag=|when=|origWhen|policyWhen" | head -6
 vida "no fim"; echo "--- serviço:"; adb shell dumpsys activity services $P | grep -E "ServiceRecord|isForeground" | head
 echo "--- erros:"; adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: |CONSOLE" | head -40
