@@ -11,6 +11,7 @@ adb shell settings put global hide_error_dialogs 1 # o emulador é lento; não d
 adb shell svc wifi disable; adb shell svc data disable # nada pode chegar à Geely nem ao servidor do mapa
 sleep 20
 adb install -r "$APK"
+adb shell pm grant $P android.permission.POST_NOTIFICATIONS
 adb logcat -c
 vida() { echo "--- $1: na frente: $(adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | tr -d '\r')"
   echo "processo: $(adb shell pidof $P | tr -d '\r')"
@@ -50,7 +51,11 @@ toque 540 420; foto 7b-conta 3
 adb shell input keyevent KEYCODE_BACK; sleep 1; toque 324 2230; sleep 2
 adb shell input swipe 540 1900 540 300 300; sleep 1; adb shell input swipe 540 1900 540 700 300; sleep 2; toque 600 1300; foto 7c-viagem 3
 adb shell cmd uimode night yes; foto 8-escuro 15
-echo "--- notificações publicadas (43 = fixa):"; adb logcat -d -b events | grep notification_enqueue | grep "$P" | sed -E 's/.*\[[0-9]+,[0-9]+,([^,]+),([0-9]+),.*/\1 \2/' | sort | uniq -c
+postadas() { adb shell dumpsys notification --stats -p $P | tr ',{}' '\n\n\n' | grep -E "num(EnqueuedByApp|PostedByApp|UpdatedByApp)" | sort -u | tr -d ' \r' | tr '\n' ' '; }
+echo "--- notificações antes: $(postadas)"
+for i in 1 2 3 4 5; do adb shell am start -n $A > /dev/null; sleep 4; adb shell input keyevent KEYCODE_HOME; sleep 2; done # cada volta ao app pede uma leitura
+echo "--- notificações depois de 5 leituras: $(postadas)"
+adb shell cmd statusbar expand-notifications; foto 9-notificacoes 4; adb shell cmd statusbar collapse; adb shell am start -n $A > /dev/null; sleep 3
 echo "--- próxima leitura:"; adb shell dumpsys alarm | grep -A6 "$P" | grep -E "tag=|when=|origWhen|policyWhen" | head -6
 vida "no fim"; echo "--- serviço:"; adb shell dumpsys activity services $P | grep -E "ServiceRecord|isForeground" | head
 echo "--- erros:"; adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: |CONSOLE" | head -40
