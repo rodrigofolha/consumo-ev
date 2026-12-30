@@ -44,6 +44,12 @@ jobs:
       - name: Fotos no registro (reduzidas)
         if: always()
         run: |
+          shopt -s nullglob
+          fotos=(fotos/*.png)
+          if [ ${#fotos[@]} -eq 0 ]; then
+            echo "::warning::Sem fotos: o celular virtual não ligou. O motivo está na etapa anterior."
+            exit 0
+          fi
           sudo apt-get install -y imagemagick > /dev/null 2>&1 || true
           for f in fotos/*.png; do
             convert "$f" -resize 460x -quality 55 /tmp/f.jpg
@@ -54,3 +60,4 @@ jobs:
         with:
           name: fotos
           path: fotos
+          if-no-files-found: ignore
